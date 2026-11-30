@@ -1,0 +1,28 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  validate-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Validate monorepo manifests and Agent Skills spec
+        run: python3 scripts/validate_monorepo.py
+
+      - name: Run package test suites
+        run: |
+          for test_dir in */test */tests; do
+            if [ -d "$test_dir" ]; then
+              echo "==> Running tests in $test_dir"
+              python3 -m unittest discover -s "$test_dir" -v
+            fi
+          done

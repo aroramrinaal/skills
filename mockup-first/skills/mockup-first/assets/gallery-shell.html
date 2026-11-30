@@ -1,0 +1,609 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>__MOCKUP_TITLE__</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --shell-bg: #f6f7f9;
+      --shell-surface: #ffffff;
+      --shell-border: rgba(15, 23, 42, 0.11);
+      --shell-fg: #0f172a;
+      --shell-muted: #5b6474;
+      --shell-accent: #2563eb;
+      --shell-accent-fg: #ffffff;
+      --shell-dot: rgba(15, 23, 42, 0.11);
+      --stage-bg-light: #ffffff;
+      --stage-bg-dark: #0d1117;
+      --radius: 10px;
+      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    html[data-shell-theme="dark"] {
+      --shell-bg: #0b0e14;
+      --shell-surface: #131720;
+      --shell-border: rgba(248, 250, 252, 0.12);
+      --shell-fg: #f1f5f9;
+      --shell-muted: #94a3b8;
+      --shell-accent: #3b82f6;
+      --shell-accent-fg: #ffffff;
+      --shell-dot: rgba(248, 250, 252, 0.10);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: var(--font-sans);
+      background: var(--shell-bg);
+      color: var(--shell-fg);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: var(--shell-surface);
+      border-bottom: 1px solid var(--shell-border);
+      padding: 12px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .title-block { min-width: 200px; }
+    .title-block h1 {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+    .title-block p {
+      margin: 2px 0 0;
+      font-size: 12px;
+      color: var(--shell-muted);
+    }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .seg {
+      display: inline-flex;
+      align-items: center;
+      background: var(--shell-bg);
+      border: 1px solid var(--shell-border);
+      border-radius: 8px;
+      padding: 2px;
+      gap: 2px;
+    }
+    .seg-label {
+      font-size: 11px;
+      color: var(--shell-muted);
+      padding: 0 6px;
+      user-select: none;
+    }
+    button.ctrl {
+      appearance: none;
+      border: 0;
+      background: transparent;
+      color: var(--shell-muted);
+      font: 500 12px/1 var(--font-sans);
+      padding: 6px 10px;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: background 120ms ease, color 120ms ease;
+    }
+    button.ctrl:hover { color: var(--shell-fg); }
+    button.ctrl[aria-pressed="true"],
+    button.ctrl[aria-selected="true"] {
+      background: var(--shell-surface);
+      color: var(--shell-fg);
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+    }
+    main {
+      flex: 1;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      max-width: 1560px;
+      width: 100%;
+      margin: 0 auto;
+    }
+    .grid {
+      display: grid;
+      gap: 18px;
+      grid-template-columns: 1fr;
+      align-items: start;
+    }
+    .grid.side-by-side {
+      grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+    }
+    .option-card {
+      background: var(--shell-surface);
+      border: 1px solid var(--shell-border);
+      border-radius: var(--radius);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    .option-card[hidden] { display: none; }
+    .option-head {
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--shell-border);
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .option-name {
+      font-size: 14px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 22px;
+      height: 22px;
+      padding: 0 6px;
+      border-radius: 6px;
+      font: 600 11px/1 var(--font-mono);
+      background: var(--shell-bg);
+      border: 1px solid var(--shell-border);
+    }
+    .badge.baseline {
+      color: var(--shell-muted);
+      border-style: dashed;
+    }
+    .option-summary {
+      font-size: 12.5px;
+      color: var(--shell-muted);
+      margin: 0;
+    }
+    .viewport-outer {
+      padding: 20px;
+      background-image: radial-gradient(var(--shell-dot) 1px, transparent 1px);
+      background-size: 16px 16px;
+      display: flex;
+      justify-content: center;
+      overflow-x: auto;
+    }
+    .viewport-frame {
+      width: 100%;
+      max-width: 100%;
+      border-radius: 8px;
+      border: 1px solid var(--shell-border);
+      background: var(--stage-bg-light);
+      overflow: hidden;
+      transition: width 160ms ease;
+    }
+    html[data-surface-theme="dark"] .viewport-frame {
+      background: var(--stage-bg-dark);
+    }
+    .viewport-frame iframe {
+      display: block;
+      width: 100%;
+      min-height: 180px;
+      border: 0;
+      background: transparent;
+      transform-origin: top left;
+    }
+    footer.pick-bar {
+      position: sticky;
+      bottom: 0;
+      z-index: 20;
+      background: var(--shell-surface);
+      border-top: 1px solid var(--shell-border);
+      padding: 10px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .pick-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex: 1;
+      min-width: 240px;
+    }
+    .pick-note {
+      flex: 1;
+      min-width: 180px;
+      padding: 7px 10px;
+      border-radius: 7px;
+      border: 1px solid var(--shell-border);
+      background: var(--shell-bg);
+      color: var(--shell-fg);
+      font: 400 13px/1.3 var(--font-sans);
+    }
+    .pick-btn {
+      appearance: none;
+      border: 0;
+      background: var(--shell-accent);
+      color: var(--shell-accent-fg);
+      font: 600 12.5px/1 var(--font-sans);
+      padding: 9px 14px;
+      border-radius: 7px;
+      cursor: pointer;
+    }
+    .pick-btn:hover { filter: brightness(1.06); }
+    .status-note {
+      font-size: 12px;
+      color: var(--shell-muted);
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="title-block">
+      <h1 id="page-title"></h1>
+      <p id="page-subtitle"></p>
+    </div>
+    <div class="toolbar" id="toolbar"></div>
+  </header>
+
+  <main>
+    <div class="grid" id="options-grid"></div>
+  </main>
+
+  <footer class="pick-bar">
+    <div class="pick-left">
+      <div class="seg" id="pick-selector" role="group" aria-label="Choose option"></div>
+      <input id="pick-note" class="pick-note" type="text" placeholder="Optional tweak (e.g., tighter padding, warmer border)..." />
+      <button id="copy-pick" class="pick-btn" type="button">Copy my pick</button>
+    </div>
+    <span class="status-note" id="copy-status">Repo untouched · Press 1–4 to switch options</span>
+  </footer>
+
+  <script id="mockup-spec" type="application/json">__MOCKUP_SPEC_JSON__</script>
+  <script>
+    (function () {
+      const spec = JSON.parse(document.getElementById("mockup-spec").textContent);
+      const controls = spec.controls || {};
+      const context = spec.context || {};
+      const hasContextSlice = Boolean(context.beforeHtml || context.afterHtml);
+      const options = Array.isArray(spec.options) ? spec.options : [];
+      const prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+
+      if (context.surfaceLight) {
+        document.documentElement.style.setProperty("--stage-bg-light", String(context.surfaceLight));
+      }
+      if (context.surfaceDark) {
+        document.documentElement.style.setProperty("--stage-bg-dark", String(context.surfaceDark));
+      }
+
+      const defaultOption = options.find((o) => !o.baseline) || options[0];
+      const state = {
+        activeId: defaultOption ? defaultOption.id : "",
+        view: "tabs",
+        inContext: hasContextSlice ? controls.defaultInContext !== false : false,
+        theme: controls.defaultTheme || (prefersDark ? "dark" : "light"),
+        width: controls.defaultWidth || "auto",
+        zoom: 1,
+        speed: 1,
+      };
+
+      document.getElementById("page-title").textContent = spec.title || "UI Mockup Options";
+      const subtitleEl = document.getElementById("page-subtitle");
+      subtitleEl.textContent = spec.subtitle || "";
+      subtitleEl.hidden = !spec.subtitle;
+
+      const toolbar = document.getElementById("toolbar");
+      const grid = document.getElementById("options-grid");
+      const pickSelector = document.getElementById("pick-selector");
+      const frames = [];
+
+      function applyTheme() {
+        document.documentElement.dataset.shellTheme = state.theme;
+        document.documentElement.dataset.surfaceTheme = state.theme;
+        frames.forEach(({ iframe }) => syncFrame(iframe));
+      }
+
+      function buildSrcdoc(opt) {
+        const sharedHead = spec.head || "";
+        const bodyPad = context.padding !== undefined ? String(context.padding) : "20px";
+        const maxWidthRule = context.maxWidth
+          ? `max-width: ${String(context.maxWidth)}; margin-left: auto; margin-right: auto;`
+          : "";
+        const beforeBlock = context.beforeHtml
+          ? `<div class="mf-context-slice mf-context-before">${context.beforeHtml}</div>`
+          : "";
+        const afterBlock = context.afterHtml
+          ? `<div class="mf-context-slice mf-context-after">${context.afterHtml}</div>`
+          : "";
+        return `<!doctype html>
+<html lang="en" data-theme="${state.theme}" data-context="${state.inContext ? "page" : "isolated"}" class="${state.theme === "dark" ? "dark" : ""}">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<style>
+  :root { --mockup-speed: 1; color-scheme: light dark; }
+  html, body { margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif; }
+  body { padding: ${bodyPad}; background: transparent; }
+  .mf-stage-root { ${maxWidthRule} }
+  html[data-context="isolated"] .mf-context-slice { display: none !important; }
+</style>
+${sharedHead}
+</head>
+<body><div class="mf-stage-root">${beforeBlock}<div class="mf-candidate-slot">${opt.html || ""}</div>${afterBlock}</div></body>
+</html>`;
+      }
+
+      function syncFrame(iframe) {
+        const doc = iframe.contentDocument;
+        if (!doc || !doc.documentElement) return;
+        doc.documentElement.dataset.theme = state.theme;
+        doc.documentElement.dataset.context = state.inContext ? "page" : "isolated";
+        doc.documentElement.classList.toggle("dark", state.theme === "dark");
+        doc.documentElement.style.colorScheme = state.theme;
+        doc.documentElement.style.setProperty("--mockup-speed", String(state.speed));
+        if (typeof doc.getAnimations === "function") {
+          for (const anim of doc.getAnimations()) {
+            try {
+              if (state.speed === 0) {
+                anim.pause();
+              } else {
+                anim.playbackRate = state.speed;
+                if (anim.playState === "paused") anim.play();
+              }
+            } catch (_) {}
+          }
+        }
+        resizeFrame(iframe);
+      }
+
+      function replayAnimations() {
+        frames.forEach(({ card, iframe }) => {
+          if (card.hidden) return;
+          const doc = iframe.contentDocument;
+          if (!doc) return;
+          if (typeof doc.getAnimations === "function") {
+            for (const anim of doc.getAnimations()) {
+              try {
+                anim.currentTime = 0;
+                if (state.speed > 0) {
+                  anim.playbackRate = state.speed;
+                  anim.play();
+                }
+              } catch (_) {}
+            }
+          }
+          try {
+            iframe.contentWindow.dispatchEvent(new CustomEvent("mockup:replay", { detail: { speed: state.speed } }));
+          } catch (_) {}
+        });
+      }
+
+      function resizeFrame(iframe) {
+        const doc = iframe.contentDocument;
+        if (!doc || !doc.body) return;
+        const rawH = Math.max(doc.documentElement.scrollHeight, doc.body.scrollHeight, 140);
+        if (state.zoom === 1) {
+          iframe.style.transform = "";
+          iframe.style.width = "100%";
+          iframe.style.height = rawH + "px";
+          iframe.parentElement.style.minHeight = "";
+        } else {
+          iframe.style.width = (100 / state.zoom) + "%";
+          iframe.style.transform = `scale(${state.zoom})`;
+          iframe.style.height = rawH + "px";
+          iframe.parentElement.style.minHeight = Math.ceil(rawH * state.zoom) + "px";
+        }
+      }
+
+      function makeSeg(label, items, getActive, onSelect) {
+        const wrap = document.createElement("div");
+        wrap.className = "seg";
+        if (label) {
+          const span = document.createElement("span");
+          span.className = "seg-label";
+          span.textContent = label;
+          wrap.appendChild(span);
+        }
+        const btns = items.map((item) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "ctrl";
+          btn.textContent = item.label;
+          btn.addEventListener("click", () => {
+            onSelect(item.value);
+            refresh();
+          });
+          wrap.appendChild(btn);
+          return { btn, value: item.value };
+        });
+        toolbar.appendChild(wrap);
+        return () => {
+          const cur = getActive();
+          btns.forEach(({ btn, value }) => btn.setAttribute("aria-pressed", String(cur === value)));
+        };
+      }
+
+      const updaters = [];
+
+      // Option switcher tabs
+      if (options.length > 1) {
+        const tabItems = options.map((o) => ({ label: o.baseline ? o.name : `${o.id} · ${o.name}`, value: o.id }));
+        if (controls.sideBySide !== false) {
+          tabItems.push({ label: "Side-by-Side", value: "__all__" });
+        }
+        updaters.push(makeSeg("", tabItems, () => (state.view === "side-by-side" ? "__all__" : state.activeId), (v) => {
+          if (v === "__all__") {
+            state.view = "side-by-side";
+          } else {
+            state.view = "tabs";
+            state.activeId = v;
+          }
+        }));
+      }
+
+      // In-situ page context vs isolated component toggle (auto-shown when context slice exists)
+      if (hasContextSlice && controls.contextToggle !== false) {
+        updaters.push(makeSeg("Frame", [
+          { label: "In Page", value: true },
+          { label: "Isolated", value: false },
+        ], () => state.inContext, (v) => { state.inContext = v; }));
+      }
+
+      // Theme toggle (enabled by default unless explicitly false)
+      if (controls.theme !== false) {
+        updaters.push(makeSeg("Surface", [
+          { label: "Light", value: "light" },
+          { label: "Dark", value: "dark" },
+        ], () => state.theme, (v) => { state.theme = v; }));
+      }
+
+      // Optional viewport widths
+      if (Array.isArray(controls.widths) && controls.widths.length > 0) {
+        const widthItems = [
+          { label: "Auto", value: "auto" },
+          ...controls.widths.map((w) => ({ label: `${w}px`, value: Number(w) })),
+        ];
+        updaters.push(makeSeg("Width", widthItems, () => state.width, (v) => { state.width = v; }));
+      }
+
+      // Optional zoom levels
+      if (Array.isArray(controls.zoom) && controls.zoom.length > 1) {
+        const zoomItems = controls.zoom.map((z) => ({ label: `${z}×`, value: Number(z) }));
+        updaters.push(makeSeg("Zoom", zoomItems, () => state.zoom, (v) => { state.zoom = v; }));
+      }
+
+      // Optional motion speed + replay
+      if (controls.speed === true) {
+        updaters.push(makeSeg("Speed", [
+          { label: "1×", value: 1 },
+          { label: "0.5×", value: 0.5 },
+          { label: "0.2×", value: 0.2 },
+          { label: "Pause", value: 0 },
+        ], () => state.speed, (v) => { state.speed = v; }));
+
+        const replayWrap = document.createElement("div");
+        replayWrap.className = "seg";
+        const replayBtn = document.createElement("button");
+        replayBtn.type = "button";
+        replayBtn.className = "ctrl";
+        replayBtn.textContent = "Replay";
+        replayBtn.addEventListener("click", replayAnimations);
+        replayWrap.appendChild(replayBtn);
+        toolbar.appendChild(replayWrap);
+      }
+
+      // Render option cards & pick selector
+      const pickBtns = [];
+      options.forEach((opt) => {
+        const card = document.createElement("section");
+        card.className = "option-card";
+        card.dataset.optionId = opt.id;
+
+        const head = document.createElement("div");
+        head.className = "option-head";
+        const name = document.createElement("div");
+        name.className = "option-name";
+        name.innerHTML = `<span class="badge"></span><span></span>`;
+        const badgeEl = name.querySelector(".badge");
+        badgeEl.textContent = opt.id;
+        if (opt.baseline) badgeEl.classList.add("baseline");
+        name.querySelector("span:last-child").textContent = opt.name;
+        head.appendChild(name);
+        if (opt.summary) {
+          const sum = document.createElement("p");
+          sum.className = "option-summary";
+          sum.textContent = opt.summary;
+          head.appendChild(sum);
+        }
+        card.appendChild(head);
+
+        const outer = document.createElement("div");
+        outer.className = "viewport-outer";
+        const frameWrap = document.createElement("div");
+        frameWrap.className = "viewport-frame";
+        const iframe = document.createElement("iframe");
+        iframe.title = `${opt.id}: ${opt.name}`;
+        iframe.srcdoc = buildSrcdoc(opt);
+        iframe.addEventListener("load", () => {
+          syncFrame(iframe);
+          setTimeout(() => resizeFrame(iframe), 80);
+        });
+        frameWrap.appendChild(iframe);
+        outer.appendChild(frameWrap);
+        card.appendChild(outer);
+        grid.appendChild(card);
+        frames.push({ id: opt.id, card, frameWrap, iframe });
+
+        if (!opt.baseline) {
+          const pBtn = document.createElement("button");
+          pBtn.type = "button";
+          pBtn.className = "ctrl";
+          pBtn.textContent = opt.id;
+          pBtn.title = `Select ${opt.id} · ${opt.name}`;
+          pBtn.addEventListener("click", () => {
+            state.activeId = opt.id;
+            refresh();
+          });
+          pickSelector.appendChild(pBtn);
+          pickBtns.push({ btn: pBtn, id: opt.id });
+        }
+      });
+
+      function refresh() {
+        applyTheme();
+        grid.classList.toggle("side-by-side", state.view === "side-by-side");
+        frames.forEach(({ id, card, frameWrap, iframe }) => {
+          card.hidden = state.view === "tabs" && id !== state.activeId;
+          frameWrap.style.width = state.width === "auto" ? "100%" : `${state.width}px`;
+          if (!card.hidden) {
+            setTimeout(() => syncFrame(iframe), 20);
+          }
+        });
+        updaters.forEach((fn) => fn());
+        pickBtns.forEach(({ btn, id }) => btn.setAttribute("aria-pressed", String(state.activeId === id)));
+      }
+
+      document.getElementById("copy-pick").addEventListener("click", async () => {
+        const chosen = options.find((o) => o.id === state.activeId && !o.baseline) || defaultOption;
+        const note = document.getElementById("pick-note").value.trim();
+        const text = chosen
+          ? (note ? `Pick: Option ${chosen.id} (${chosen.name}) — ${note}` : `Build Option ${chosen.id} (${chosen.name}).`)
+          : note;
+        const status = document.getElementById("copy-status");
+        try {
+          await navigator.clipboard.writeText(text);
+          status.textContent = `Copied: "${text}"`;
+        } catch (_) {
+          window.prompt("Copy your pick:", text);
+        }
+      });
+
+      document.addEventListener("keydown", (e) => {
+        if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA")) return;
+        const idx = Number(e.key) - 1;
+        if (idx >= 0 && idx < options.length) {
+          state.view = "tabs";
+          state.activeId = options[idx].id;
+          refresh();
+        } else if (e.key.toLowerCase() === "s" && controls.sideBySide !== false && options.length > 1) {
+          state.view = state.view === "side-by-side" ? "tabs" : "side-by-side";
+          refresh();
+        } else if (e.key.toLowerCase() === "c" && hasContextSlice && controls.contextToggle !== false) {
+          state.inContext = !state.inContext;
+          refresh();
+        }
+      });
+
+      refresh();
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,16 @@
+{
+  "$schema": "https://skills.sh/schemas/skills.sh.schema.json",
+  "notGrouped": "bottom",
+  "paths": [
+    "./mockup-first/skills"
+  ],
+  "groupings": [
+    {
+      "title": "Design & UI",
+      "description": "In-situ UI exploration, visual direction, and design-before-code workflows.",
+      "skills": [
+        "mockup-first"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "aroramrinaal-skills",
+  "description": "Portable Agent Skills and plugins by aroramrinaal",
+  "owner": {
+    "name": "Mrinaal Arora",
+    "url": "https://github.com/aroramrinaal"
+  },
+  "plugins": [
+    {
+      "name": "mockup-first",
+      "description": "Explore 2-3 visual UI mockup options staged in situ inside the real app before editing code, keeping the repo untouched until the user picks.",
+      "author": {
+        "name": "Mrinaal Arora",
+        "url": "https://github.com/aroramrinaal"
+      },
+      "category": "design",
+      "source": "./mockup-first"
+    }
+  ]
+}
