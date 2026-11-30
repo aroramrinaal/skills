@@ -92,7 +92,7 @@ Ask any design-shaped question naturally — the skill activates automatically o
 - *"Mock up options for the hover preview popover before touching code"*
 - *"Sketch two layouts for the mobile nav drawer"*
 
-You can also invoke it explicitly where supported (`/skill mockup-first`, `$mockup-first`, or `/mockup-first`).
+You can also invoke it explicitly where supported (`/skill mockup-first`, `$mockup-first`, `/mockup-first`, or `/mockup-first:mockup-first` when installed via Claude Code's plugin marketplace).
 
 ## Running tests
 

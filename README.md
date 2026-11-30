@@ -2,7 +2,7 @@
 
 Portable [Agent Skills](https://agentskills.io/specification) and plugins by [@aroramrinaal](https://github.com/aroramrinaal).
 
-Every skill in this repository is packaged as a pure `agentskills.io` payload (`SKILL.md`, `scripts/`, `references/`, `assets/`, `agents/openai.yaml`) so it works across **Claude Code**, **Codex**, **Cursor**, **Antigravity**, **Gemini CLI**, **OpenCode**, **`mca`**, and any other Agent Skills harness — while also exposing a native Claude Code plugin marketplace from the same repo.
+Every skill in this repository is packaged as a pure `agentskills.io` payload (`SKILL.md` plus optional `scripts/`, `references/`, `assets/`, and `agents/openai.yaml` for Codex) so it works across **Claude Code**, **Codex**, **Cursor**, **Antigravity**, **Gemini CLI**, **OpenCode**, **`mca`**, and any other Agent Skills harness — while also exposing a native Claude Code plugin marketplace from the same repo.
 
 ## Available Skills
 
@@ -49,12 +49,14 @@ Update later with `/plugin marketplace update aroramrinaal-skills`.
 ### 3. Local symlink install (recommended when iterating from a clone)
 
 ```bash
-git clone https://github.com/aroramrinaal/skills.git ~/Developer/open-source/skills
-cd ~/Developer/open-source/skills
+git clone https://github.com/aroramrinaal/skills.git ~/skills
+cd ~/skills
 ./scripts/install.sh
 ```
 
-By default, `./scripts/install.sh` symlinks every skill in the monorepo into `~/.agents/skills`, `~/.claude/skills`, `~/.codex/skills`, `~/.cursor/skills`, `~/.config/opencode/skills`, and `~/.gemini/skills`.
+By default, `./scripts/install.sh` symlinks every skill in the monorepo into `~/.agents/skills` (read by Antigravity, `mca`, and universal Agent Skills hosts), `~/.claude/skills`, `~/.codex/skills`, `~/.cursor/skills`, `~/.config/opencode/skills`, and `~/.gemini/skills`. Pass `--targets antigravity` if you also want a dedicated `~/.gemini/antigravity/skills` symlink.
+
+> Note: If you previously installed a skill via `npx skills add -g` (which creates a real directory under `~/.agents/skills/<name>`), remove it with `npx skills remove <name> -g` before switching to local symlinks.
 
 ```bash
 ./scripts/install.sh --skill mockup-first          # Link one skill
@@ -108,6 +110,10 @@ claude plugin validate .
 claude plugin validate ./mockup-first
 ```
 
+## Versioning & Caching
+
+Packages that declare `"version"` in `<package>/.claude-plugin/plugin.json` are cached by Claude Code until that version string is bumped — always bump `plugin.json` `version` and `SKILL.md` `metadata.version` together (validated by `scripts/validate_monorepo.py`), or omit `"version"` in `plugin.json` for fast-moving WIP packages so Claude Code auto-versions by git commit SHA. Never declare `"version"` in both `.claude-plugin/marketplace.json` and `plugin.json`.
+
 ## License
 
-[MIT](LICENSE) by default; individual packages may include their own `LICENSE` or `NOTICE` files when adapting upstream work.
+[MIT](LICENSE) by default. Packages adapting upstream licensed code should include their own `LICENSE` / `NOTICE` files inside `<package>/skills/<skill-name>/` so `npx skills add` distributes attribution with the skill payload.

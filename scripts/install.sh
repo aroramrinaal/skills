@@ -21,9 +21,18 @@ Options:
   --uninstall       Remove symlinks pointing to skills in this repo
   --force           Replace conflicting symlinks (never deletes real directories)
   --skill LIST      Comma-separated skill names to operate on (default: all discovered skills)
-  --targets LIST    Comma-separated subset of: agents,claude,codex,cursor,opencode,gemini
+  --targets LIST    Comma-separated subset of: agents,claude,codex,cursor,opencode,gemini,antigravity
+                    (default: agents,claude,codex,cursor,opencode,gemini; Antigravity & mca read ~/.agents/skills)
   -h, --help        Show this help
 EOF
+}
+
+require_value() {
+  if [[ $# -lt 2 || -z "$2" || "$2" == -* ]]; then
+    echo "Error: option $1 requires a non-empty value" >&2
+    usage >&2
+    exit 2
+  fi
 }
 
 while [[ $# -gt 0 ]]; do
@@ -31,33 +40,47 @@ while [[ $# -gt 0 ]]; do
     --verify) MODE="verify"; shift ;;
     --uninstall) MODE="uninstall"; shift ;;
     --force) FORCE=1; shift ;;
-    --skill) SELECTED_SKILLS="${2:?missing skill list}"; shift 2 ;;
-    --targets) SELECTED_TARGETS="${2:?missing targets list}"; shift 2 ;;
+    --skill) require_value "$@"; SELECTED_SKILLS="$2"; shift 2 ;;
+    --targets) require_value "$@"; SELECTED_TARGETS="$2"; shift 2 ;;
     -h|--help) usage; exit 0 ;;
     *) echo "Unknown option: $1" >&2; usage >&2; exit 2 ;;
   esac
 done
 
+canonical_path() {
+  python3 -B -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$1"
+}
+
 target_dir_for() {
   case "$1" in
-    agents)   printf '%s\n' "${HOME}/.agents/skills" ;;
-    claude)   printf '%s\n' "${HOME}/.claude/skills" ;;
-    codex)    printf '%s\n' "${CODEX_HOME:-${HOME}/.codex}/skills" ;;
-    cursor)   printf '%s\n' "${HOME}/.cursor/skills" ;;
-    opencode) printf '%s\n' "${XDG_CONFIG_HOME:-${HOME}/.config}/opencode/skills" ;;
-    gemini)   printf '%s\n' "${HOME}/.gemini/skills" ;;
+    agents)      printf '%s\n' "${HOME}/.agents/skills" ;;
+    claude)      printf '%s\n' "${HOME}/.claude/skills" ;;
+    codex)       printf '%s\n' "${CODEX_HOME:-${HOME}/.codex}/skills" ;;
+    cursor)      printf '%s\n' "${HOME}/.cursor/skills" ;;
+    opencode)    printf '%s\n' "${XDG_CONFIG_HOME:-${HOME}/.config}/opencode/skills" ;;
+    gemini)      printf '%s\n' "${HOME}/.gemini/skills" ;;
+    antigravity) printf '%s\n' "${HOME}/.gemini/antigravity/skills" ;;
     *) echo "Unknown target: $1" >&2; return 2 ;;
   esac
 }
 
-# Discover all <repo>/<pkg>/skills/<name>/SKILL.md directories.
+# Discover all <repo>/<pkg>/skills/<name>/SKILL.md directories, excluding non-package folders.
 SKILL_PATHS=()
-while IFS= read -r skill_md; do
-  [[ -n "${skill_md}" ]] && SKILL_PATHS+=("$(dirname "${skill_md}")")
-done < <(find "${REPO_ROOT}" -mindepth 4 -maxdepth 4 -path "*/skills/*/SKILL.md" -not -path "*/.git/*" | sort)
+for pkg_dir in "${REPO_ROOT}"/*; do
+  [[ -d "${pkg_dir}" ]] || continue
+  pkg_base="$(basename "${pkg_dir}")"
+  case "${pkg_base}" in
+    .*|scripts|docs|test|tests) continue ;;
+  esac
+  [[ -d "${pkg_dir}/skills" ]] || continue
+  for skill_md in "${pkg_dir}"/skills/*/SKILL.md; do
+    [[ -f "${skill_md}" ]] || continue
+    SKILL_PATHS+=("$(canonical_path "$(dirname "${skill_md}")")")
+  done
+done
 
 if [[ ${#SKILL_PATHS[@]} -eq 0 ]]; then
-  echo "Error: no skills found under ${REPO_ROOT}/*/skills/*/SKILL.md" >&2
+  echo "Error: no skills found under ${REPO_ROOT}/<package>/skills/<name>/SKILL.md" >&2
   exit 1
 fi
 
@@ -65,6 +88,7 @@ FILTERED_SKILLS=()
 if [[ -n "${SELECTED_SKILLS}" ]]; then
   IFS=',' read -r -a WANTED <<< "${SELECTED_SKILLS}"
   for wanted in "${WANTED[@]}"; do
+    [[ -n "${wanted}" ]] || continue
     matched=0
     for path in "${SKILL_PATHS[@]}"; do
       if [[ "$(basename "${path}")" == "${wanted}" ]]; then
@@ -83,6 +107,10 @@ else
 fi
 
 IFS=',' read -r -a TARGETS <<< "${SELECTED_TARGETS}"
+if [[ ${#TARGETS[@]} -eq 0 ]]; then
+  echo "Error: --targets must include at least one target" >&2
+  exit 2
+fi
 
 errors=0
 
@@ -96,23 +124,23 @@ for skill_src in "${FILTERED_SKILLS[@]}"; do
       mkdir -p "${base}"
 
       if [[ -L "${dest}" ]]; then
-        current="$(readlink "${dest}")"
+        current="$(canonical_path "${dest}")"
         if [[ "${current}" == "${skill_src}" ]]; then
-          printf '[ok]      %-14s %-9s %s -> %s\n' "${skill_name}" "${target}" "${dest}" "${skill_src}"
+          printf '[ok]      %-14s %-11s %s -> %s\n' "${skill_name}" "${target}" "${dest}" "${skill_src}"
         elif [[ "${FORCE}" -eq 1 ]]; then
           rm "${dest}"
           ln -s "${skill_src}" "${dest}"
-          printf '[updated] %-14s %-9s %s -> %s\n' "${skill_name}" "${target}" "${dest}" "${skill_src}"
+          printf '[updated] %-14s %-11s %s -> %s\n' "${skill_name}" "${target}" "${dest}" "${skill_src}"
         else
-          printf '[skip]    %-14s %-9s %s points to %s (use --force to replace)\n' "${skill_name}" "${target}" "${dest}" "${current}" >&2
+          printf '[skip]    %-14s %-11s %s points to %s (use --force to replace)\n' "${skill_name}" "${target}" "${dest}" "${current}" >&2
           errors=$((errors + 1))
         fi
       elif [[ -e "${dest}" ]]; then
-        printf '[skip]    %-14s %-9s %s exists and is not a symlink (move or remove it manually)\n' "${skill_name}" "${target}" "${dest}" >&2
+        printf '[skip]    %-14s %-11s %s exists and is not a symlink (move or remove it manually)\n' "${skill_name}" "${target}" "${dest}" >&2
         errors=$((errors + 1))
       else
         ln -s "${skill_src}" "${dest}"
-        printf '[linked]  %-14s %-9s %s -> %s\n' "${skill_name}" "${target}" "${dest}" "${skill_src}"
+        printf '[linked]  %-14s %-11s %s -> %s\n' "${skill_name}" "${target}" "${dest}" "${skill_src}"
       fi
     done
     continue
@@ -123,15 +151,15 @@ for skill_src in "${FILTERED_SKILLS[@]}"; do
       base="$(target_dir_for "${target}")"
       dest="${base}/${skill_name}"
       if [[ -L "${dest}" ]]; then
-        current="$(readlink "${dest}")"
+        current="$(canonical_path "${dest}")"
         if [[ "${current}" == "${skill_src}" ]]; then
           rm "${dest}"
-          printf '[removed] %-14s %-9s %s\n' "${skill_name}" "${target}" "${dest}"
+          printf '[removed] %-14s %-11s %s\n' "${skill_name}" "${target}" "${dest}"
         else
-          printf '[kept]    %-14s %-9s %s points elsewhere (%s)\n' "${skill_name}" "${target}" "${dest}" "${current}"
+          printf '[kept]    %-14s %-11s %s points elsewhere (%s)\n' "${skill_name}" "${target}" "${dest}" "${current}"
         fi
       else
-        printf '[absent]  %-14s %-9s %s\n' "${skill_name}" "${target}" "${dest}"
+        printf '[absent]  %-14s %-11s %s\n' "${skill_name}" "${target}" "${dest}"
       fi
     done
     continue
@@ -142,15 +170,15 @@ for skill_src in "${FILTERED_SKILLS[@]}"; do
     base="$(target_dir_for "${target}")"
     dest="${base}/${skill_name}"
     if [[ -L "${dest}" && -f "${dest}/SKILL.md" ]]; then
-      current="$(readlink "${dest}")"
+      current="$(canonical_path "${dest}")"
       if [[ "${current}" == "${skill_src}" ]]; then
-        printf '[ok]      %-14s %-9s %s -> %s\n' "${skill_name}" "${target}" "${dest}" "${current}"
+        printf '[ok]      %-14s %-11s %s -> %s\n' "${skill_name}" "${target}" "${dest}" "${current}"
       else
-        printf '[warn]    %-14s %-9s %s points to %s (expected %s)\n' "${skill_name}" "${target}" "${dest}" "${current}" "${skill_src}" >&2
+        printf '[warn]    %-14s %-11s %s points to %s (expected %s)\n' "${skill_name}" "${target}" "${dest}" "${current}" "${skill_src}" >&2
         errors=$((errors + 1))
       fi
     else
-      printf '[missing] %-14s %-9s %s\n' "${skill_name}" "${target}" "${dest}" >&2
+      printf '[missing] %-14s %-11s %s\n' "${skill_name}" "${target}" "${dest}" >&2
       errors=$((errors + 1))
     fi
   done
@@ -162,8 +190,17 @@ for skill_src in "${FILTERED_SKILLS[@]}"; do
     done < <(find "${skill_src}/scripts" -maxdepth 2 -name "*.py" | sort)
   fi
   if [[ ${#py_scripts[@]} -gt 0 ]]; then
-    python3 -m py_compile "${py_scripts[@]}"
-    printf '[ok]      %-14s scripts   %d Python script(s) compiled cleanly\n' "${skill_name}" "${#py_scripts[@]}"
+    if python3 -B -c '
+import pathlib, py_compile, sys, tempfile
+with tempfile.TemporaryDirectory() as td:
+    for idx, src in enumerate(sys.argv[1:]):
+        py_compile.compile(src, cfile=str(pathlib.Path(td) / f"{idx}.pyc"), doraise=True)
+' "${py_scripts[@]}"; then
+      printf '[ok]      %-14s %-11s %d Python script(s) compiled cleanly\n' "${skill_name}" "scripts" "${#py_scripts[@]}"
+    else
+      printf '[fail]    %-14s %-11s Python compile check failed\n' "${skill_name}" "scripts" >&2
+      errors=$((errors + 1))
+    fi
   fi
 done
 
