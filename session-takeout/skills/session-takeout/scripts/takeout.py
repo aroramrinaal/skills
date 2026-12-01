@@ -47,7 +47,7 @@ SESSION_ENV = {
     "opencode": ("OPENCODE_SESSION_ID",),
     "antigravity": ("ANTIGRAVITY_CONVERSATION_ID",),
     "pi": ("PI_SESSION_FILE", "PI_SESSION_ID"),
-    "mca": (),  # mca does not expose its session id to tools (yet): marker / newest-in-folder
+    "mca": ("MCA_SESSION_ID", "MCA_SESSION_FILE"),
 }
 PRESENCE_ENV = {
     "claude-code": ("CLAUDECODE",),
@@ -1172,6 +1172,9 @@ class Mca(Adapter):
         return index
 
     def _path(self, session_id: str) -> Path:
+        candidate = Path(session_id)
+        if candidate.suffix == ".jsonl" and candidate.is_file():
+            return candidate
         matches = list((self.root / "sessions").glob(f"*/{session_id}*.jsonl")) if self.available() else []
         if not matches:
             raise TakeoutError(f"No mca session {session_id} under {self.root / 'sessions'}")
@@ -1527,19 +1530,28 @@ def safe_name(text: str, limit: int = 80) -> str:
     return text[:limit].rstrip(" .") or "Untitled chat"
 
 
+def _exported_as(folder: Path, sess: Session) -> bool:
+    with contextlib.suppress(OSError, ValueError):
+        existing = json.loads((folder / "metadata.json").read_text(encoding="utf-8"))
+        return existing.get("agent") == sess.agent and existing.get("session_id") == sess.id
+    return False
+
+
 def pick_folder(dest: Path, sess: Session) -> Path:
     date = (sess.updated or sess.created or to_iso(dt.datetime.now().timestamp()))[:10]
     base = f"{DISPLAY[sess.agent]} - {safe_name(sess.title)} ({date})"
+    # A re-export refreshes the chat's existing folder, even when its title or date has changed
+    # since (agents often retitle a chat after its first task); it is renamed to the current name.
+    previous = next((p for p in sorted(dest.iterdir()) if p.is_dir() and _exported_as(p, sess)), None) if dest.is_dir() else None
     candidate = dest / base
     n = 2
-    while candidate.exists():
-        meta = candidate / "metadata.json"
-        with contextlib.suppress(OSError, ValueError):
-            existing = json.loads(meta.read_text(encoding="utf-8"))
-            if existing.get("agent") == sess.agent and existing.get("session_id") == sess.id:
-                return candidate  # re-export of the same chat refreshes it in place
+    while candidate.exists() and candidate != previous:
+        if _exported_as(candidate, sess):
+            return candidate
         candidate = dest / f"{base} ({n})"
         n += 1
+    if previous is not None and previous != candidate:
+        previous.rename(candidate)
     return candidate
 
 

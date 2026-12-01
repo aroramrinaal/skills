@@ -23,7 +23,7 @@ Ask your agent to *"export this chat"* (or *"export my chat called …"*) and yo
 | **OpenCode** | `~/.local/share/opencode/opencode.db` (SQLite) | `OPENCODE_SESSION_ID` (recent versions); otherwise marker or newest chat in the folder |
 | **Antigravity** | `~/.gemini/antigravity/conversations/<id>.db` (SQLite + protobuf) | `ANTIGRAVITY_CONVERSATION_ID` |
 | **Pi** | `~/.pi/agent/sessions/--<cwd>--/<ts>_<id>.jsonl` (tree) | `PI_SESSION_FILE` |
-| **mca** (minimal-coding-agent) | `~/.local/share/mca/sessions/<project>/<id>.jsonl` | No env var yet: marker or newest chat in the folder |
+| **mca** (minimal-coding-agent) | `~/.local/share/mca/sessions/<project>/<id>.jsonl` | `MCA_SESSION_ID` (builds before it: marker or newest chat in the folder) |
 
 Every env var above was checked against the agent's own code or by running the agent. Per-agent format notes are in [`references/`](skills/session-takeout/references/).
 

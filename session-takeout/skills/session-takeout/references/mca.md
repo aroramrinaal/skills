@@ -10,8 +10,8 @@
 
 ## Current chat id
 
-mca's bash tool does not expose the session id (it passes `process.env` minus provider keys). So the current chat is found with the marker fallback, or as the newest chat in the folder. mca writes each `request` line, including its tool calls, before running those tools, so a single `export --marker …` call can already find its own marker.
-mca runs as `node …/mca`, which the exporter matches in the process tree.
+mca's bash tool (`src/tools/bash.ts`) strips any inherited session variables and sets `MCA_SESSION_ID` (`ses_…`) and `MCA_SESSION_FILE` (absolute path to the `.jsonl`) while recording a session. The exporter reads `MCA_SESSION_ID` first and falls back to `MCA_SESSION_FILE`.
+Older builds (and `--no-session` runs) don't set them; for older builds the exporter falls back to the marker or the newest chat in the folder. mca runs as `node …/mca` (or `minimal-coding-agent/dist/cli.js`), which the exporter matches in the process tree.
 
 ## Format
 

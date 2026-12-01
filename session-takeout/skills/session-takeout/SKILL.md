@@ -63,16 +63,16 @@ python3 "<skill-dir>/scripts/takeout.py" export --marker <that-marker>
 
 The first command's output is written into this chat's own log, so the second command can find the chat by that marker.
 
-Other options: `--no-redact` (only when the user asks), `--no-raw`, `--max-tool-chars N` (default 8000, `0` = no limit). Re-exporting the same chat refreshes its existing folder in place.
+Other options: `--no-redact` (only when the user asks), `--no-raw`, `--max-tool-chars N` (default 8000, `0` = no limit). Re-exporting the same chat refreshes its existing folder in place (renamed if the chat's title changed); update the `SUMMARY.md` already there.
 
 ### 3. Write `SUMMARY.md`
 
-Write the file at the `summary_to_write` path from the output. For the current chat, use what you already know from this conversation. For any other chat, read `conversation-only.md` first, and the transcript only where you need detail. If your file tools are limited to the workspace (sandboxed agents), write it with a shell heredoc instead. Use these sections, leaving out any that would be empty:
+Write the file at the `summary_to_write` path from the output. For the current chat, use what you already know from this conversation. For any other chat, read `conversation-only.md` first, and the transcript only where you need detail. If your file tools are limited to the workspace (sandboxed agents), write it with a shell heredoc instead. Write dates in local time, as the Markdown files do (`metadata.json` is UTC). Use these sections, leaving out any that would be empty:
 
 ```markdown
 # <chat title>
 
-**Agent:** <agent> · **Session:** `<id>` · **Folder:** `<cwd>` · **Dates:** <start> → <last activity> (local time, as in the Markdown files; `metadata.json` is UTC)
+**Agent:** <agent> · **Session:** `<id>` · **Folder:** `<cwd>` · **Dates:** <start> → <last activity>
 
 ## Goal
 ## What happened

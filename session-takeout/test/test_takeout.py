@@ -341,6 +341,20 @@ class ClaudeCodeTests(TakeoutTestCase):
         result = self.export("--agent", "claude-code", "--marker", "takeout-marker-abc123")
         self.assertEqual((result["session_id"], result["detection"]), ("target", "marker"))
 
+    def test_reexport_after_retitle_renames_the_same_folder(self) -> None:
+        # Agents often retitle a chat after its first task (mca did in a live trial); a second export
+        # must refresh and rename the existing folder, not create a duplicate.
+        source = claude_fixture(self.home, "s1", "First prompt title")
+        first = self.export("--agent", "claude-code", "--session", "s1")
+        Path(first["folder"], "SUMMARY.md").write_text("# summary\n", encoding="utf-8")
+        with source.open("a") as fh:
+            fh.write(json.dumps({"type": "custom-title", "customTitle": "Better title", "sessionId": "s1"}) + "\n")
+        again = self.export("--agent", "claude-code", "--session", "s1")
+        self.assertIn("Better title", again["folder"])
+        self.assertFalse(Path(first["folder"]).exists())
+        self.assertEqual([p.name for p in self.dest.iterdir()], [Path(again["folder"]).name])
+        self.assertTrue(again["summary_exists"])
+
     def test_reexport_refreshes_same_folder_and_title_clash_gets_suffix(self) -> None:
         claude_fixture(self.home, "s1", "Same title")
         first = self.export("--agent", "claude-code", "--session", "s1")
@@ -455,6 +469,13 @@ class McaTests(TakeoutTestCase):
         self.assertIn("Start with git status.", full)
         meta = json.loads(Path(result["files"]["metadata"]).read_text())
         self.assertEqual(meta["extra"]["git_branch"], "mri/x")
+
+    def test_current_chat_via_env(self) -> None:
+        path = mca_fixture(self.home)
+        result = self.export("--agent", "mca", env={"MCA_SESSION_ID": MCA_ID, "MCA_SESSION_FILE": str(path)})
+        self.assertEqual((result["session_id"], result["detection"]), (MCA_ID, "env:MCA_SESSION_ID"))
+        by_file = self.export("--agent", "mca", env={"MCA_SESSION_FILE": str(path)})
+        self.assertEqual((by_file["session_id"], by_file["detection"]), (MCA_ID, "env:MCA_SESSION_FILE"))
 
     def test_newest_in_folder_via_index(self) -> None:
         mca_fixture(self.home, cwd=str(self.home))
