@@ -385,6 +385,38 @@ class CodexTests(TakeoutTestCase):
         self.assertEqual(meta["extra"]["models"], ["gpt-6"])
 
 
+    def test_legacy_rollout_and_subagent_messages(self) -> None:
+        legacy_id = "bb97478f-26c3-4d30-843b-f6273f2e061b"
+        write_jsonl(self.home / ".codex" / "archived_sessions" / f"rollout-2025-09-11T16-21-23-{legacy_id}.jsonl", [
+            {"id": legacy_id, "timestamp": "2025-09-11T10:51:23.755Z", "instructions": None, "git": {"branch": "main"}},
+            {"record_type": "state"},
+            {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "<environment_context>\n  <cwd>/work/tui</cwd>\n</environment_context>"}]},
+            {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "Make the TUI faster."}]},
+            {"type": "function_call", "name": "shell", "arguments": json.dumps({"command": ["ls"]}), "call_id": "c1"},
+            {"type": "function_call_output", "call_id": "c1", "output": "main.rs"},
+            {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "Profiled and fixed."}]},
+        ])
+        result = self.export("--agent", "codex", "--session", legacy_id)
+        conv, full = self.read(result, "conversation"), self.read(result, "transcript")
+        self.assertIn("Make the TUI faster.", conv)
+        self.assertIn("Profiled and fixed.", conv)
+        self.assertIn("main.rs", full)
+        self.assertEqual(result["cwd"], "/work/tui")
+
+        sub_id = "01a1592f-1dda-7751-809f-22a8a411c375"
+        write_jsonl(self.home / ".codex" / "sessions" / "2026" / "10" / "20" / f"rollout-2026-10-20T17-30-22-{sub_id}.jsonl", [
+            {"timestamp": "2026-10-20T12:00:00Z", "type": "session_meta", "payload": {"id": sub_id, "cwd": "/work/pr"}},
+            {"timestamp": "2026-10-20T12:00:01Z", "type": "response_item", "payload": {
+                "type": "agent_message", "author": "/root", "recipient": "/root/pr_review",
+                "content": [{"type": "input_text", "text": "Message Type: NEW_TASK"}, {"type": "encrypted_content", "encrypted_content": "gAAA"}]}},
+            {"timestamp": "2026-10-20T12:00:02Z", "type": "response_item", "payload": {
+                "type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "Review done."}]}},
+        ])
+        full = self.read(self.export("--agent", "codex", "--session", sub_id), "transcript")
+        self.assertIn("Message from /root → /root/pr_review", full)
+        self.assertNotIn("gAAA", full)
+
+
 class OpenCodeTests(TakeoutTestCase):
     def test_export_reads_uncheckpointed_wal(self) -> None:
         conn = opencode_fixture(self.home, keep_open=True)
@@ -552,6 +584,40 @@ class UnitTests(unittest.TestCase):
             self.assertIn("REDACTED", out)
         clean = "Run ls in /Users/me/project and commit 3ecdd43."
         self.assertEqual(takeout.redact(clean, {}), clean)
+
+    def test_secret_assignment_spares_code(self) -> None:
+        # Found by sweeping 358 real chats: these were being blanked although none is a secret.
+        code = [
+            '"max_output_tokens": 16000',
+            "tokens: designTokens.dark",
+            "reasoningTokens: completion.reasoning",
+            "apiKey: process.env.OPENROUTER_API_KEY",
+            'apiKeyEnv: "OPENROUTER_API_KEY"',
+            "const TOKEN_FACTORY = 'https://api.example.com/tf'",
+            "client = Parallel(api_key=os.environ['PARALLEL_API_KEY'])",
+            "token = this.options.secrets",
+            "TOKEN=OPENROUTER_API_KEY",
+            "token: focus-visible-ring",
+            "startToken: ++this.position",
+        ]
+        for text in code:
+            counts: dict[str, int] = {}
+            self.assertEqual(takeout.redact(text, counts), text, text)
+            self.assertNotIn("secret-assignment", counts, text)
+
+    def test_secret_assignment_still_redacts_values(self) -> None:
+        secrets_ = {
+            "GITHUB_TOKEN=abc123def456ghi789": "abc123def456ghi789",
+            '{"api_key": "Zx81mQ0pLk22vB7"}': "Zx81mQ0pLk22vB7",
+            "export DB_PASSWORD=correcthorsebattery": "correcthorsebattery",
+            "client_secret: 9f8e7d6c5b4a3f2e": "9f8e7d6c5b4a3f2e",
+            "HF_TOKEN='hf-dev-0000aaaa1111'": "hf-dev-0000aaaa1111",
+        }
+        for text, value in secrets_.items():
+            counts: dict[str, int] = {}
+            out = takeout.redact(text, counts)
+            self.assertNotIn(value, out, text)
+            self.assertEqual(counts.get("secret-assignment"), 1, text)
 
     def test_agent_from_process(self) -> None:
         cases = {

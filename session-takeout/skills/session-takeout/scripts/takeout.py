@@ -528,6 +528,10 @@ class ClaudeCode(Adapter):
 CODEX_INJECTED_RE = re.compile(r"^\s*<([a-zA-Z_][\w\-]*)[^>]*>[\s\S]*</\1>\s*$")
 CODEX_INJECTED_PREFIXES = ("# AGENTS.md instructions", "<environment_context>", "<user_instructions>")
 UUID_RE = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+LEGACY_CODEX_ITEMS = {
+    "message", "reasoning", "function_call", "function_call_output", "custom_tool_call",
+    "custom_tool_call_output", "local_shell_call", "web_search_call",
+}
 
 
 class Codex(Adapter):
@@ -582,15 +586,29 @@ class Codex(Adapter):
     def _injected(text: str) -> bool:
         return text.startswith(CODEX_INJECTED_PREFIXES) or bool(CODEX_INJECTED_RE.match(text))
 
+    @staticmethod
+    def _normalize(record: dict) -> tuple[str, dict]:
+        """(kind, payload). Rollouts before ~Oct 2025 have a bare header line and bare items."""
+        if "payload" in record:
+            return record.get("type") or "", record.get("payload") or {}
+        if record.get("type") in LEGACY_CODEX_ITEMS:
+            return "response_item", record
+        if "type" not in record and record.get("id") and record.get("timestamp"):
+            return "legacy_meta", record
+        return record.get("type") or record.get("record_type") or "", {}
+
     def _meta(self, path: Path) -> tuple[str, str]:
         cwd = first_prompt = ""
         for record in read_jsonl(path):
-            payload = record.get("payload") or {}
-            if record.get("type") == "session_meta":
+            kind, payload = self._normalize(record)
+            if kind == "session_meta":
                 cwd = payload.get("cwd", "")
-            if record.get("type") == "response_item" and payload.get("type") == "message" and payload.get("role") == "user":
+            if kind == "response_item" and payload.get("type") == "message" and payload.get("role") == "user":
                 text = self._message_text(payload.get("content"))
-                if text and not self._injected(text):
+                if text and self._injected(text):
+                    found = re.search(r"<cwd>(.*?)</cwd>", text)
+                    cwd = cwd or (found.group(1).strip() if found else "")
+                elif text:
                     first_prompt = text
                     break
         return cwd, first_prompt
@@ -630,8 +648,13 @@ class Codex(Adapter):
         names: dict[str, str] = {}
         for record in read_jsonl(path):
             ts = to_iso(record.get("timestamp"))
-            payload = record.get("payload") or {}
-            kind = record.get("type")
+            kind, payload = self._normalize(record)
+            if kind == "legacy_meta":
+                sess.created = ts
+                git = record.get("git") or {}
+                if git.get("branch"):
+                    sess.extra["git_branch"] = git["branch"]
+                continue
             if kind == "session_meta":
                 sess.cwd = payload.get("cwd", "")
                 sess.created = to_iso(payload.get("timestamp")) or ts
@@ -660,6 +683,9 @@ class Codex(Adapter):
                     continue
                 if role == "user" and not self._injected(text):
                     sess.events.append(Event("user", text, ts=ts))
+                elif role == "user" and not sess.cwd:
+                    found = re.search(r"<cwd>(.*?)</cwd>", text)  # legacy rollouts carry cwd only here
+                    sess.cwd = found.group(1).strip() if found else ""
                 elif role == "assistant":
                     sess.events.append(Event("assistant", text, ts=ts))
             elif ptype == "reasoning":
@@ -689,6 +715,11 @@ class Codex(Adapter):
                 sess.events.append(Event("tool_call", text, "shell", ts, payload.get("call_id", "")))
             elif ptype == "web_search_call":
                 sess.events.append(Event("tool_call", as_text(payload.get("action")), "web_search", ts))
+            elif ptype == "agent_message":  # multi-agent: a task or reply from another agent thread
+                text = self._message_text(payload.get("content"))
+                who = f"{payload.get('author', 'agent')} → {payload.get('recipient', '')}".strip(" →")
+                if text:
+                    sess.events.append(Event("system", f"Message from {who}:\n{text}", ts=ts))
         if not sess.title:
             first = next((e.text for e in sess.events if e.kind == "user"), "")
             sess.title = prompt_title(first)
@@ -1408,7 +1439,29 @@ def current_session(agent: str, marker: str | None = None, cwd: str | None = Non
 
 # --------------------------------------------------------------------------- redaction
 
-REDACTIONS: list[tuple[str, re.Pattern[str], str]] = [
+CODE_VALUE_RE = re.compile(
+    r"^(?:process\.env|os\.environ|os\.getenv|getenv|import\.meta|env\.|\$|this\.|self\.|opts?\.|options\.|config\."
+    r"|settings\.|args\.|ctx\.|req\.|props\.|\[REDACTED|(?:true|false|null|none|undefined)$)",
+    re.IGNORECASE,
+)
+
+
+def _redact_assignment(match: re.Match[str]) -> str:
+    """`NAME=value` where NAME ends in a secret word. Code (env lookups, references, numbers,
+    bare identifiers) is left alone so transcripts stay readable; literal values are redacted."""
+    name, sep, quote, value = match.groups()
+    if (
+        CODE_VALUE_RE.match(value)
+        or re.fullmatch(r"[A-Za-z_]+(?:\.[A-Za-z_]\w*)+", value)  # this.foo, client.apiKey
+        or re.fullmatch(r"[\d_.,:]+", value)
+        or re.match(r"[^A-Za-z0-9]", value)  # ++this.pos, !inside: expressions, not secrets
+        or (re.fullmatch(r"[A-Za-z_][A-Za-z_\-]*", value) and not re.search(r"PASS|SECRET", name, re.IGNORECASE))
+    ):
+        return match.group(0)
+    return f"{name}{sep}{quote}[REDACTED:secret]{quote}"
+
+
+REDACTIONS: list[tuple[str, re.Pattern[str], Any]] = [
     ("private-key", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----"), "[REDACTED:private-key]"),
     ("anthropic-key", re.compile(r"\bsk-ant-[A-Za-z0-9_\-]{20,}"), "[REDACTED:anthropic-key]"),
     ("openai-key", re.compile(r"\bsk-(?:proj-|svcacct-|live-|test-)?[A-Za-z0-9_\-]{20,}"), "[REDACTED:api-key]"),
@@ -1425,18 +1478,31 @@ REDACTIONS: list[tuple[str, re.Pattern[str], str]] = [
     ("url-credentials", re.compile(r"(\b[a-z][a-z0-9+.\-]*://)[^\s:/@]+:[^\s@/]+@"), r"\1[REDACTED:credentials]@"),
     (
         "secret-assignment",
+        # The name must END in the secret word: HF_TOKEN, apiKey, "password" — not max_tokens or apiKeyEnv.
         re.compile(
-            r"(?i)\b([A-Z0-9_]*(?:TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|ACCESS_KEY|PRIVATE_KEY|CREDENTIALS?)[A-Z0-9_]*)"
-            r"(\s*[=:]\s*)([\"']?)([^\s\"']{8,})\3"
+            r"(?i)\b([A-Z0-9_]*(?:TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|ACCESS_?KEY|PRIVATE_?KEY|CREDENTIALS?))\b"
+            r"([\"']?\s*[=:]\s*)([\"']?)([^\s\"'`,;(){}\[\]<>]{8,})\3"
         ),
-        r"\1\2\3[REDACTED:secret]\3",
+        _redact_assignment,
     ),
 ]
 
 
 def redact(text: str, counts: dict[str, int]) -> str:
     for kind, pattern, replacement in REDACTIONS:
-        text, n = pattern.subn(replacement, text)
+        if callable(replacement):
+            hits = 0
+
+            def substitute(match: re.Match[str], fn: Any = replacement) -> str:
+                nonlocal hits
+                new = fn(match)
+                hits += new != match.group(0)
+                return new
+
+            text = pattern.sub(substitute, text)
+            n = hits
+        else:
+            text, n = pattern.subn(replacement, text)
         if n:
             counts[kind] = counts.get(kind, 0) + n
     return text
