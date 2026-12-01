@@ -1,7 +1,7 @@
 ---
 name: mockup-first
 description: >-
-  Explore 2-3 visual UI mockup options staged in situ inside the real app before editing code, keeping the repo untouched until the user picks.
+  Explores 2-3 visual UI mockup options staged in situ inside the real app before any code is edited, keeping the repo untouched until the user picks one.
   Use when the user asks to mock up, brainstorm, sketch, preview, improve, or compare visual directions, or asks
   "what could this look like", "ideas for this card/header/footer/page", or "show me options" for any UI,
   component, layout, animation, or visual element. Do NOT use for direct implementation of a fully specified
@@ -9,8 +9,8 @@ description: >-
 license: MIT
 compatibility: Works on any Agent Skills host; helper scripts require Python 3.9+ and git on macOS or Linux.
 metadata:
-  author: mrinaalarora
-  version: "0.2.0"
+  author: aroramrinaal
+  version: "0.2.1"
 ---
 
 # Mockup First

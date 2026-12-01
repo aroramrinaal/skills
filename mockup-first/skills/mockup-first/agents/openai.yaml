@@ -1,6 +1,6 @@
 interface:
   display_name: "Mockup First"
-  short_description: "Explore 2-3 in-situ UI options inside your app before coding"
+  short_description: "Explores 2-3 in-situ UI options inside your app before coding"
   default_prompt: "Use $mockup-first to stage 2-3 visual options in situ inside this app before editing any files."
 
 policy:
