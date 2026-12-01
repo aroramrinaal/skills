@@ -28,7 +28,7 @@ sys.modules["takeout"] = takeout
 spec.loader.exec_module(takeout)
 
 SCRUB_ENV = {
-    "CLAUDECODE", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_DATA_HOME", "OPENCODE", "OPENCODE_PID",
+    "CLAUDECODE", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_DATA_HOME", "OPENCODE", "OPENCODE_PID", "MCA_DATA_DIR",
     "PI_CODING_AGENT_DIR", "PI_CODING_AGENT_SESSION_DIR", "ANTIGRAVITY_DATA_DIR", "ANTIGRAVITY_PROJECT_ID",
 } | {v for vars_ in takeout.SESSION_ENV.values() for v in vars_}
 
@@ -222,6 +222,36 @@ def pi_fixture(home: Path, cwd: str = "/work/pi") -> Path:
     )
 
 
+MCA_ID = "ses_fe5dd48361112bz3qxd9LM91h5"
+
+
+def mca_fixture(home: Path, cwd: str = "/work/mca") -> Path:
+    root = home / ".local" / "share" / "mca"
+    (root / "blobs").mkdir(parents=True)
+    (root / "blobs" / "abc123").write_text("long tool output from a blob", encoding="utf-8")
+    write_jsonl(root / "index.jsonl", [
+        {"id": MCA_ID, "cwd": cwd, "title": "Old title", "updated": "2026-11-30T08:00:00Z"},
+        {"id": MCA_ID, "cwd": cwd, "title": "PR title and description", "updated": "2026-11-30T08:06:00Z"},
+    ])
+    line = lambda seq, kind, **kw: {"v": 1, "seq": seq, "t": "2026-11-30T08:05:17.000Z", "type": kind, **kw}  # noqa: E731
+    call = lambda cid, name, args: {"id": cid, "type": "function", "function": {"name": name, "arguments": json.dumps(args)}}  # noqa: E731
+    return write_jsonl(root / "sessions" / "mca-abc" / f"{MCA_ID}.jsonl", [
+        line(1, "session", id=MCA_ID, cwd=cwd, git={"branch": "mri/x"}, mca="0.9.0", provider="sarvam", model="flash"),
+        line(2, "prompt", text="Update the PR description.", mode="build"),
+        line(3, "message", message={"role": "user", "content": "Update the PR description. <expanded mentions>"}),
+        line(4, "request", provider="sarvam", model="flash", joined=True, message={
+            "role": "assistant", "content": "Checking the branch.", "reasoning": "Start with git status.",
+            "tool_calls": [call("c1", "git_status", {"include": "publish"}), call("c2", "bash", {"command": "false"})]}),
+        line(5, "message", message={"role": "tool", "tool_call_id": "c1", "content": {"blob": "abc123", "bytes": 40000}}),
+        line(6, "tool", callId="c1", name="git_status", ok=True),
+        line(7, "message", message={"role": "tool", "tool_call_id": "c2", "content": "exit 1"}),
+        line(8, "tool", callId="c2", name="bash", ok=False),
+        line(9, "title", title="PR title and description", source="model"),
+        line(10, "request", provider="sarvam", model="flash", joined=True, message={"role": "assistant", "content": "Updated the PR."}),
+        line(11, "task_end", status="done"),
+    ])
+
+
 # --------------------------------------------------------------------------- harness
 
 
@@ -411,6 +441,27 @@ class PiTests(TakeoutTestCase):
         self.assertEqual(result["session_id"], PI_ID)
 
 
+class McaTests(TakeoutTestCase):
+    def test_export_uses_prompts_blobs_and_last_title(self) -> None:
+        mca_fixture(self.home)
+        result = self.export("--agent", "mca", "--session", MCA_ID)
+        self.assertEqual(result["title"], "PR title and description")
+        conv, full = self.read(result, "conversation"), self.read(result, "transcript")
+        self.assertEqual(conv.count("Update the PR description."), 1)  # prompt, not the duplicated user message
+        self.assertNotIn("expanded mentions", conv)
+        self.assertIn("Updated the PR.", conv)
+        self.assertIn("long tool output from a blob", full)
+        self.assertIn("**Tool error:** `bash`", full)
+        self.assertIn("Start with git status.", full)
+        meta = json.loads(Path(result["files"]["metadata"]).read_text())
+        self.assertEqual(meta["extra"]["git_branch"], "mri/x")
+
+    def test_newest_in_folder_via_index(self) -> None:
+        mca_fixture(self.home, cwd=str(self.home))
+        result = self.export("--agent", "mca", cwd=self.home)
+        self.assertEqual((result["session_id"], result["detection"]), (MCA_ID, "newest-in-folder"))
+
+
 # --------------------------------------------------------------------------- CLI behaviour
 
 
@@ -440,6 +491,21 @@ class CliTests(TakeoutTestCase):
         self.assertEqual(proc.returncode, 2)
         self.assertTrue(proc.stderr.startswith("error:"), proc.stderr)
         self.assertNotIn("Traceback", proc.stderr)
+
+    def test_nested_agents_pick_the_most_recent_log(self) -> None:
+        # Codex launched from a Claude Code terminal inherits CLAUDE_CODE_SESSION_ID, and Codex's
+        # sandbox blocks `ps`; the inner agent logged the takeout command last.
+        outer = claude_fixture(self.home, "outer", "Outer chat", extra_text="run session-takeout later")
+        inner = codex_fixture(self.home)
+        with inner.open("a") as fh:
+            fh.write(json.dumps({"type": "response_item", "payload": {"type": "function_call", "name": "exec",
+                                 "arguments": "python3 takeout.py export", "call_id": "c9"}}) + "\n")
+        os.utime(outer, (TS, TS))
+        os.environ["CLAUDE_CODE_SESSION_ID"] = "outer"
+        os.environ["CODEX_THREAD_ID"] = CODEX_ID
+        self.assertEqual(takeout._innermost_by_activity(["claude-code", "codex"]), "codex")
+        os.utime(inner, (TS, TS))
+        self.assertIsNone(takeout._innermost_by_activity(["claude-code", "codex"]))  # a tie: ask for --agent
 
     def test_marker_command_format(self) -> None:
         proc = self.run_cli("marker")
@@ -473,10 +539,19 @@ class UnitTests(unittest.TestCase):
             ("/Users/me/.opencode/bin/opencode", "opencode"): "opencode",
             ("/Applications/Antigravity.app/Contents/Resources/bin/language_server", ""): "antigravity",
             ("node", "node /usr/local/bin/pi --continue"): "pi",
+            ("node", "node /opt/homebrew/bin/mca run task"): "mca",
+            ("node", "node /opt/homebrew/lib/node_modules/minimal-coding-agent/dist/cli.js"): "mca",
             ("/bin/zsh", "-zsh"): None,
         }
         for (comm, args), expected in cases.items():
             self.assertEqual(takeout.agent_from_process(comm, args), expected, comm)
+
+    def test_prompt_title_and_folder_names(self) -> None:
+        prompt = "Warm-up: what is 17 times 3? Answer in one line. Then use $session-takeout to export."
+        self.assertEqual(takeout.prompt_title(prompt), "Warm-up: what is 17 times 3?")
+        self.assertEqual(takeout.prompt_title("fix it"), "fix it")
+        self.assertLessEqual(len(takeout.prompt_title("word " * 40)), 60)
+        self.assertEqual(takeout.safe_name("Use $skill `now`: a/b"), "Use skill now a b")
 
     def test_fence_survives_backticks(self) -> None:
         block = takeout.fence("```js\ncode\n```")

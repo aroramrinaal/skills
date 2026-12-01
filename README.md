@@ -9,7 +9,7 @@ Every skill in this repository is packaged as a pure `agentskills.io` payload (`
 | Skill | Category | Description | Docs |
 |---|---|---|---|
 | `mockup-first` | Design & UI | Explores 2–3 visual UI mockup options staged *in situ* inside the real app before any code is edited, keeping the repo untouched until you pick one. | [README](mockup-first/README.md) · [SKILL.md](mockup-first/skills/mockup-first/SKILL.md) |
-| `session-takeout` | Agent Workflow | Exports the current (or any past) Claude Code, Codex, OpenCode, Antigravity, or Pi chat into a folder with a readable conversation, full tool-log transcript, raw copy, and summary, redacting secrets by default. | [README](session-takeout/README.md) · [SKILL.md](session-takeout/skills/session-takeout/SKILL.md) |
+| `session-takeout` | Agent Workflow | Exports the current (or any past) Claude Code, Codex, OpenCode, Antigravity, Pi, or mca chat into a folder with a readable conversation, full tool-log transcript, raw copy, and summary, redacting secrets by default. | [README](session-takeout/README.md) · [SKILL.md](session-takeout/skills/session-takeout/SKILL.md) |
 
 ## Install
 

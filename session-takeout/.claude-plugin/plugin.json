@@ -1,7 +1,7 @@
 {
   "name": "session-takeout",
   "version": "0.1.0",
-  "description": "Exports the current (or any past) Claude Code, Codex, OpenCode, Antigravity, or Pi chat into a folder with a readable conversation, full tool-log transcript, raw copy, and summary, redacting secrets by default.",
+  "description": "Exports the current (or any past) Claude Code, Codex, OpenCode, Antigravity, Pi, or mca chat into a folder with a readable conversation, full tool-log transcript, raw copy, and summary, redacting secrets by default.",
   "author": {
     "name": "Mrinaal Arora",
     "url": "https://github.com/aroramrinaal"
@@ -16,6 +16,7 @@
     "codex",
     "opencode",
     "antigravity",
-    "pi"
+    "pi",
+    "mca"
   ]
 }

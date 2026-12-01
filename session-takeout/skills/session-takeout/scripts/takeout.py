@@ -31,13 +31,14 @@ from pathlib import Path
 from typing import Any, Iterator
 
 VERSION = "0.1.0"
-AGENTS = ("claude-code", "codex", "opencode", "antigravity", "pi")
+AGENTS = ("claude-code", "codex", "opencode", "antigravity", "pi", "mca")
 DISPLAY = {
     "claude-code": "Claude Code",
     "codex": "Codex",
     "opencode": "OpenCode",
     "antigravity": "Antigravity",
     "pi": "Pi",
+    "mca": "mca",
 }
 # Env vars each agent injects into the shell its tools run in, best first.
 SESSION_ENV = {
@@ -46,6 +47,7 @@ SESSION_ENV = {
     "opencode": ("OPENCODE_SESSION_ID",),
     "antigravity": ("ANTIGRAVITY_CONVERSATION_ID",),
     "pi": ("PI_SESSION_FILE", "PI_SESSION_ID"),
+    "mca": (),  # mca does not expose its session id to tools (yet): marker / newest-in-folder
 }
 PRESENCE_ENV = {
     "claude-code": ("CLAUDECODE",),
@@ -53,6 +55,7 @@ PRESENCE_ENV = {
     "opencode": ("OPENCODE", "OPENCODE_PID"),
     "antigravity": ("ANTIGRAVITY_PROJECT_ID",),
     "pi": (),
+    "mca": (),
 }
 MARKER_PREFIX = "takeout-marker-"
 
@@ -164,6 +167,13 @@ def pretty_json_string(value: Any) -> str:
 def first_line(text: str, limit: int = 70) -> str:
     line = " ".join(text.split())
     return line if len(line) <= limit else line[: limit - 1].rstrip() + "…"
+
+
+def prompt_title(text: str, limit: int = 60) -> str:
+    """Title for an untitled chat: the first sentence of its first prompt, kept short."""
+    line = " ".join((text or "").split())
+    match = re.match(r"(.{12,}?[.?!])(?:\s|$)", line)
+    return first_line(match.group(1) if match else line, limit)
 
 
 SYSTEM_REMINDER_RE = re.compile(r"<system-reminder>[\s\S]*?</system-reminder>", re.IGNORECASE)
@@ -349,6 +359,16 @@ class Adapter:
     def resolve_env_id(self, value: str) -> str:
         return value
 
+    def session_file(self, session_id: str) -> Path | None:
+        """The file this chat is appended to, if it has its own (used to break detection ties)."""
+        finder = getattr(self, "_path", None)
+        if finder is None:
+            return None
+        try:
+            return finder(session_id)
+        except TakeoutError:
+            return None
+
 
 # ---- Claude Code ---------------------------------------------------------------
 
@@ -387,7 +407,7 @@ class ClaudeCode(Adapter):
                 cwd = record["cwd"]
             if not first_prompt and kind == "user" and not record.get("isMeta"):
                 first_prompt = self._user_text(record.get("message", {}).get("content"))
-        return title or first_line(first_prompt), cwd
+        return title or prompt_title(first_prompt), cwd
 
     def list(self) -> list[SessionRef]:
         refs = []
@@ -584,7 +604,7 @@ class Codex(Adapter):
                 continue
             seen.add(sid)
             cwd, prompt = self._meta(path) if path.suffix != ".zst" else ("", "")
-            refs.append(SessionRef(self.agent, sid, titles.get(sid) or first_line(prompt), cwd, mtime_iso(path), str(path)))
+            refs.append(SessionRef(self.agent, sid, titles.get(sid) or prompt_title(prompt), cwd, mtime_iso(path), str(path)))
         return refs
 
     @staticmethod
@@ -671,7 +691,7 @@ class Codex(Adapter):
                 sess.events.append(Event("tool_call", as_text(payload.get("action")), "web_search", ts))
         if not sess.title:
             first = next((e.text for e in sess.events if e.kind == "user"), "")
-            sess.title = first_line(first)
+            sess.title = prompt_title(first)
         return sess
 
     def find_marker(self, token: str) -> str | None:
@@ -860,7 +880,7 @@ class Antigravity(Adapter):
                 SessionRef(
                     self.agent,
                     sid,
-                    summary.get("title") or first_line(summary.get("preview") or ""),
+                    summary.get("title") or prompt_title(summary.get("preview") or ""),
                     self._workspace(summary),
                     to_iso(summary.get("last_modified_time")) or mtime_iso(path),
                     str(path),
@@ -918,7 +938,7 @@ class Antigravity(Adapter):
             elif step_type == AG_ERROR:
                 sess.events.append(Event("error", pb_str(payload, (24, 3, 2)) or pb_str(payload, (24, 3, 1)), ts=ts))
         if not sess.title:
-            sess.title = first_line(next((e.text for e in sess.events if e.kind == "user"), ""))
+            sess.title = prompt_title(next((e.text for e in sess.events if e.kind == "user"), ""))
         for suffix in ("", "-wal", "-shm"):
             side = db.with_name(db.name + suffix)
             if side.is_file():
@@ -930,6 +950,10 @@ class Antigravity(Adapter):
                 sess.extra["brain_artifacts"] = [p.name for p in artifacts]
         sess.raw_generated["conversation-summary.json"] = json.dumps(summary, indent=2, ensure_ascii=False, default=str)
         return sess
+
+    def session_file(self, session_id: str) -> Path | None:
+        db = self.root / "conversations" / f"{session_id}.db"
+        return db if db.is_file() else None
 
     @staticmethod
     def _tool_output(payload: bytes) -> str:
@@ -1006,7 +1030,7 @@ class Pi(Adapter):
                     if msg.get("role") == "user":
                         first = self._content_text(msg.get("content"))
             refs.append(
-                SessionRef(self.agent, header.get("id") or path.stem, title or first_line(first), header.get("cwd", ""), mtime_iso(path), str(path))
+                SessionRef(self.agent, header.get("id") or path.stem, title or prompt_title(first), header.get("cwd", ""), mtime_iso(path), str(path))
             )
         return refs
 
@@ -1066,7 +1090,7 @@ class Pi(Adapter):
                 if model and model not in sess.extra["models"]:
                     sess.extra["models"].append(model)
         if not sess.title:
-            sess.title = first_line(next((e.text for e in sess.events if e.kind == "user"), ""))
+            sess.title = prompt_title(next((e.text for e in sess.events if e.kind == "user"), ""))
         return sess
 
     def _message_events(self, sess: Session, msg: dict, ts: str, names: dict[str, str]) -> None:
@@ -1121,12 +1145,132 @@ class Pi(Adapter):
         return None
 
 
+# ---- mca (minimal-coding-agent) ------------------------------------------------
+
+
+class Mca(Adapter):
+    agent = "mca"
+
+    def __init__(self) -> None:
+        explicit = os.environ.get("MCA_DATA_DIR")
+        base = os.environ.get("XDG_DATA_HOME") or str(home() / ".local" / "share")
+        self.root = Path(explicit) if explicit else Path(base) / "mca"
+
+    def available(self) -> bool:
+        return (self.root / "sessions").is_dir()
+
+    def _files(self) -> list[Path]:
+        return newest_first(list((self.root / "sessions").glob("*/*.jsonl"))) if self.available() else []
+
+    def _index(self) -> dict[str, dict]:
+        index: dict[str, dict] = {}
+        path = self.root / "index.jsonl"
+        if path.is_file():
+            for record in read_jsonl(path):
+                if record.get("id"):
+                    index[record["id"]] = record  # the last line per id wins
+        return index
+
+    def _path(self, session_id: str) -> Path:
+        matches = list((self.root / "sessions").glob(f"*/{session_id}*.jsonl")) if self.available() else []
+        if not matches:
+            raise TakeoutError(f"No mca session {session_id} under {self.root / 'sessions'}")
+        return newest_first(matches)[0]
+
+    def list(self) -> list[SessionRef]:
+        index = self._index()
+        refs = []
+        for path in self._files():
+            entry = index.get(path.stem, {})
+            refs.append(
+                SessionRef(
+                    self.agent, path.stem, entry.get("title") or "", entry.get("cwd") or "",
+                    to_iso(entry.get("updated")) or mtime_iso(path), str(path),
+                )
+            )
+        return refs
+
+    def _blob_text(self, value: Any) -> str:
+        if isinstance(value, dict) and value.get("blob"):
+            blob = self.root / "blobs" / str(value["blob"])
+            if blob.is_file():
+                return blob.read_text(encoding="utf-8", errors="replace")
+            return f"[blob {value['blob']} not found]"
+        if isinstance(value, list):
+            return "\n".join(
+                p.get("text", "") if p.get("type") == "text" else "[image]" for p in value if isinstance(p, dict)
+            )
+        return as_text(value)
+
+    def load(self, session_id: str) -> Session:
+        path = self._path(session_id)
+        entry = self._index().get(path.stem, {})
+        sess = Session(self.agent, path.stem, title=entry.get("title") or "", cwd=entry.get("cwd") or "", updated=mtime_iso(path))
+        sess.raw_files.append(path)
+        names: dict[str, str] = {}
+        for record in read_jsonl(path):
+            kind = record.get("type")
+            ts = to_iso(record.get("t"))
+            if kind == "session":
+                sess.cwd = record.get("cwd") or sess.cwd
+                sess.created = ts
+                git = record.get("git") or {}
+                if isinstance(git, dict) and git.get("branch"):
+                    sess.extra["git_branch"] = git["branch"]
+                if record.get("mca"):
+                    sess.extra["agent_version"] = record["mca"]
+            elif kind == "prompt" and (record.get("text") or "").strip():
+                sess.events.append(Event("user", record["text"], ts=ts))
+            elif kind == "request":
+                msg = record.get("message") or {}
+                model = f"{record.get('provider', '')}/{record.get('model', '')}".strip("/")
+                if model:
+                    sess.extra.setdefault("models", [])
+                    if model not in sess.extra["models"]:
+                        sess.extra["models"].append(model)
+                if (msg.get("reasoning") or "").strip():
+                    sess.events.append(Event("thinking", msg["reasoning"], ts=ts))
+                if isinstance(msg.get("content"), str) and msg["content"].strip():
+                    sess.events.append(Event("assistant", msg["content"], ts=ts))
+                for call in msg.get("tool_calls") or []:
+                    fn = call.get("function") or {}
+                    names[call.get("id", "")] = fn.get("name", "")
+                    sess.events.append(Event("tool_call", pretty_json_string(fn.get("arguments")), fn.get("name", ""), ts, call.get("id", "")))
+                if record.get("partial"):
+                    sess.events.append(Event("error", f"Reply cut off ({record.get('finishReason', 'interrupted')})", ts=ts))
+            elif kind == "message":
+                msg = record.get("message") or {}
+                if msg.get("role") == "tool":
+                    call_id = msg.get("tool_call_id", "")
+                    sess.events.append(Event("tool_result", self._blob_text(msg.get("content")), names.get(call_id, ""), ts, call_id))
+            elif kind == "tool" and record.get("ok") is False:
+                for ev in reversed(sess.events):
+                    if ev.kind == "tool_result" and ev.call_id == record.get("callId"):
+                        ev.is_error = True
+                        break
+            elif kind == "title" and record.get("title"):
+                sess.title = record["title"]
+            elif kind == "task_end" and record.get("status") in ("canceled", "error"):
+                sess.events.append(Event("system", f"Task ended: {record['status']} {record.get('message', '')}".strip(), ts=ts))
+        if not sess.title:
+            sess.title = prompt_title(next((e.text for e in sess.events if e.kind == "user"), ""))
+        return sess
+
+    def find_marker(self, token: str) -> str | None:
+        needle = token.encode()
+        for path in self._files()[:40]:
+            if file_contains(path, needle):
+                return path.stem
+        return None
+
+
 ADAPTERS: dict[str, type[Adapter]] = {
     "claude-code": ClaudeCode,
     "codex": Codex,
     "opencode": OpenCode,
     "antigravity": Antigravity,
     "pi": Pi,
+    "mca": Mca,
 }
 
 
@@ -1176,9 +1320,44 @@ def agent_from_process(comm: str, args: str) -> str | None:
         return "opencode"
     if base.startswith("language_server") or base == "antigravity" or "antigravity.app" in comm.lower():
         return "antigravity"
+    if base == "mca" or re.search(r"(?:^|[/\s])mca(?:\s|$)|minimal-coding-agent/dist/cli\.js", args):
+        return "mca"
     if base == "pi" or re.search(r"(?:^|[/\s])pi(?:\s|$)|pi-coding-agent|@earendil-works/pi", args):
         return "pi"
     return None
+
+
+def _tail(path: Path, size: int = 262_144) -> bytes:
+    try:
+        with path.open("rb") as fh:
+            fh.seek(max(0, path.stat().st_size - size))
+            return fh.read()
+    except OSError:
+        return b""
+
+
+def _innermost_by_activity(agents: list[str]) -> str | None:
+    """Nested agents (e.g. Codex started from a Claude Code terminal) leave several session vars set,
+    and sandboxes may block `ps`. The agent running this command logged the command moments ago, while
+    the outer agent is blocked waiting on it, so pick the chat log that mentions takeout and was
+    written last."""
+    scored: list[tuple[float, str]] = []
+    for agent in agents:
+        impl = adapter(agent)
+        value = next((os.environ[v] for v in SESSION_ENV[agent] if os.environ.get(v)), "")
+        path = impl.session_file(impl.resolve_env_id(value)) if value else None
+        if path is None or not path.is_file():
+            continue
+        candidates = [path] + [path.with_name(path.name + s) for s in ("-wal",) if path.with_name(path.name + s).is_file()]
+        if not any(b"takeout" in _tail(p) for p in candidates):
+            continue
+        scored.append((max(p.stat().st_mtime for p in candidates), agent))
+    if not scored:
+        return None
+    scored.sort(reverse=True)
+    if len(scored) > 1 and scored[0][0] - scored[1][0] < 0.5:
+        return None  # too close to call
+    return scored[0][1]
 
 
 def detect_agent(explicit: str | None = None) -> tuple[str, str]:
@@ -1192,6 +1371,9 @@ def detect_agent(explicit: str | None = None) -> tuple[str, str]:
     if len(with_ids) == 1:
         return with_ids[0], "env"
     if len(with_ids) > 1:
+        picked = _innermost_by_activity(with_ids)
+        if picked:
+            return picked, "env-newest-log"
         raise TakeoutError(
             "Several agents' session variables are set (" + ", ".join(with_ids) + "), probably nested agents. "
             "Re-run with --agent <name>."
@@ -1340,7 +1522,7 @@ def default_dest() -> Path:
 
 
 def safe_name(text: str, limit: int = 80) -> str:
-    text = re.sub(r"[\x00-\x1f/\\:*?\"<>|]+", " ", text)
+    text = re.sub(r"[\x00-\x1f/\\:*?\"<>|$`]+", " ", text)
     text = " ".join(text.split()).strip(" .")
     return text[:limit].rstrip(" .") or "Untitled chat"
 

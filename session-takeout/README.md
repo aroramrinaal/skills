@@ -23,12 +23,13 @@ Ask your agent to *"export this chat"* (or *"export my chat called …"*) and yo
 | **OpenCode** | `~/.local/share/opencode/opencode.db` (SQLite) | `OPENCODE_SESSION_ID` (recent versions); otherwise marker or newest chat in the folder |
 | **Antigravity** | `~/.gemini/antigravity/conversations/<id>.db` (SQLite + protobuf) | `ANTIGRAVITY_CONVERSATION_ID` |
 | **Pi** | `~/.pi/agent/sessions/--<cwd>--/<ts>_<id>.jsonl` (tree) | `PI_SESSION_FILE` |
+| **mca** (minimal-coding-agent) | `~/.local/share/mca/sessions/<project>/<id>.jsonl` | No env var yet: marker or newest chat in the folder |
 
 Every env var above was checked against the agent's own code or by running the agent. Per-agent format notes are in [`references/`](skills/session-takeout/references/).
 
 ## How it works
 
-1. **Detect the agent** by walking up the process tree (the innermost `claude`, `codex`, `opencode`, Antigravity `language_server`, or `pi`), then fall back to env vars.
+1. **Detect the agent** by walking up the process tree (the innermost `claude`, `codex`, `opencode`, Antigravity `language_server`, `pi`, or `mca`), then fall back to env vars.
 2. **Find the chat**, in this order: the agent's own session-id env var → a random marker the agent wrote into its own log → the newest chat for the current folder. The method used is recorded in `metadata.json` as `detection`.
 3. **Render** with [`scripts/takeout.py`](skills/session-takeout/scripts/takeout.py), a single standard-library Python file (3.10+). It reads agent storage read-only and snapshots live SQLite databases (db + WAL + SHM) to a temp copy before opening them.
 4. **Redact** API keys, tokens, JWTs, private keys, URL credentials, and `*_TOKEN=`/`*_SECRET=`-style assignments in the Markdown and metadata. This is on by default; `raw/` stays verbatim.
@@ -67,7 +68,7 @@ session-takeout/
 ├── .claude-plugin/plugin.json
 ├── README.md
 ├── LICENSE
-├── test/test_takeout.py               # Synthetic chats for all five agents in a temp HOME
+├── test/test_takeout.py               # Synthetic chats for all six agents in a temp HOME
 └── skills/session-takeout/
     ├── SKILL.md
     ├── agents/openai.yaml             # Codex UI metadata
