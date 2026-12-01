@@ -8,7 +8,7 @@ Every skill in this repository is packaged as a pure `agentskills.io` payload (`
 
 | Skill | Category | Description | Docs |
 |---|---|---|---|
-| `mockup-first` | Design & UI | Explore 2–3 visual UI mockup options staged *in situ* inside the real app before editing code, keeping the repo untouched until you pick. | [README](mockup-first/README.md) · [SKILL.md](mockup-first/skills/mockup-first/SKILL.md) |
+| `mockup-first` | Design & UI | Explores 2–3 visual UI mockup options staged *in situ* inside the real app before any code is edited, keeping the repo untouched until you pick one. | [README](mockup-first/README.md) · [SKILL.md](mockup-first/skills/mockup-first/SKILL.md) |
 
 ## Install
 
@@ -101,6 +101,14 @@ skills/
 ```bash
 python3 scripts/validate_monorepo.py
 python3 -m unittest discover -s mockup-first/test -v
+```
+
+CI also cross-checks every skill with the official [Agent Skills reference validator](https://github.com/agentskills/agentskills/tree/main/skills-ref) (`skills-ref`, pinned and hash-locked in [`.github/requirements/skills-ref.txt`](.github/requirements/skills-ref.txt)). It needs Python 3.11+, and the PyPI release installs the command as `agentskills`:
+
+```bash
+python3 -m venv .venv-skills-ref
+.venv-skills-ref/bin/pip install --require-hashes --no-deps -r .github/requirements/skills-ref.txt
+.venv-skills-ref/bin/agentskills validate mockup-first/skills/mockup-first
 ```
 
 With Claude Code installed, you can also validate the marketplace and plugin manifests directly:

@@ -42,3 +42,39 @@ jobs:
             fi
           done
           exit "$status"
+
+  # Cross-check every skill with the official Agent Skills reference validator
+  # (https://agentskills.io/specification#validation). Kept in its own job because
+  # skills-ref needs Python >= 3.11 and must not affect the 3.10 matrix above.
+  official-spec-validator:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install pinned skills-ref (hash-locked)
+        run: |
+          python -m venv "$RUNNER_TEMP/skills-ref"
+          "$RUNNER_TEMP/skills-ref/bin/pip" install --quiet --require-hashes --no-deps \
+            -r .github/requirements/skills-ref.txt
+          "$RUNNER_TEMP/skills-ref/bin/agentskills" --version
+
+      - name: Validate each skill with skills-ref
+        run: |
+          shopt -s nullglob
+          skill_mds=(*/skills/*/SKILL.md)
+          if [ "${#skill_mds[@]}" -eq 0 ]; then
+            echo "No skills found under <package>/skills/<skill>/SKILL.md" >&2
+            exit 1
+          fi
+          status=0
+          for skill_md in "${skill_mds[@]}"; do
+            "$RUNNER_TEMP/skills-ref/bin/agentskills" validate "$(dirname "$skill_md")" || status=1
+          done
+          exit "$status"
