@@ -1,0 +1,100 @@
+---
+name: session-takeout
+description: >-
+  Exports a coding-agent chat (the current one by default, or any past one by id or title) from Claude Code,
+  Codex, OpenCode, Antigravity, or Pi into a tidy folder: a conversation-only Markdown file, a full transcript
+  with tool calls and results, metadata, a verbatim raw copy, and an agent-written SUMMARY.md. Secrets are
+  redacted from the Markdown by default. Use when the user asks to export, save, archive, back up, download,
+  hand off, or share a chat, session, conversation, thread, or transcript, or to save chat history to the
+  Desktop or a folder. Do NOT use for exporting code, git history, or app data unrelated to agent chats.
+license: MIT
+compatibility: Claude Code, Codex, OpenCode, Antigravity, and Pi on macOS or Linux. Requires Python 3.10+; archived Codex chats also need the zstd CLI or Python 3.14+.
+metadata:
+  author: aroramrinaal
+  version: "0.1.0"
+---
+
+# Session Takeout
+
+Turn a coding-agent chat into a folder a person can read, keep, and share.
+
+`<skill-dir>` is this `SKILL.md` file's directory; resolve relative paths from it.
+
+## Hard Rules
+
+1. **Read-only on agent storage.** Never edit, move, or delete anything under `~/.claude`, `~/.codex`, `~/.local/share/opencode`, `~/.gemini/antigravity`, or `~/.pi`. The script only reads (SQLite stores are snapshotted to a temp copy first).
+2. **Never upload.** The export stays on this machine. Do not post it, gist it, or attach it anywhere unless the user explicitly asks in a later message.
+3. **Never guess between chats.** If the script reports several matches, show the candidates and ask the user which one.
+4. **Keep secrets out of the summary.** Redaction covers the Markdown the script writes; you must not paste tokens, keys, or passwords into `SUMMARY.md` either. `raw/` is a verbatim copy, so warn the user if the result shows redactions.
+
+## Workflow
+
+### 1. Work out what to export
+
+- "Export this chat" (or nothing specific) → the **current** chat. Run no lookup first.
+- A chat named by id or title → pass `--session <id>` or `--title "<words>"`.
+- "Which chats do I have?" → `python3 "<skill-dir>/scripts/takeout.py" list [--agent <name>] [--query <text>]`.
+- A destination the user names → pass it as `--dest <parent-folder>`. Otherwise the default is `~/Desktop/Agent Sessions/` (or `~/Agent Sessions/` when there is no Desktop).
+
+### 2. Run the export
+
+```bash
+python3 "<skill-dir>/scripts/takeout.py" export
+```
+
+Add `--session`, `--title`, `--agent`, or `--dest` as needed. The script prints JSON with the folder, file paths, the counts, the redaction counts, and `detection`.
+
+How the current chat is found (`detection` in the output):
+
+| Value | Meaning |
+|---|---|
+| `env:<VAR>` | The agent told us its own chat id. Exact. |
+| `marker` | Found by the marker fallback (below). Exact. |
+| `newest-in-folder` | Best guess: the most recently active chat for this folder. Tell the user which title was exported. |
+
+If the script says it **cannot tell which agent is running**, re-run with `--agent claude-code|codex|opencode|antigravity|pi` naming the agent you are running in.
+
+If you need an exact match and the result was `newest-in-folder`, use the **marker fallback**, as two separate shell commands:
+
+```bash
+python3 "<skill-dir>/scripts/takeout.py" marker            # prints takeout-marker-…
+python3 "<skill-dir>/scripts/takeout.py" export --marker <that-marker>
+```
+
+The first command's output is written into this chat's own log, so the second command can find the chat by that marker.
+
+Other options: `--no-redact` (only when the user asks), `--no-raw`, `--max-tool-chars N` (default 8000, `0` = no limit). Re-exporting the same chat refreshes its existing folder in place.
+
+### 3. Write `SUMMARY.md`
+
+Write the file at the `summary_to_write` path from the output. For the current chat, use what you already know from this conversation. For any other chat, read `conversation-only.md` first, and the transcript only where you need detail. Use these sections, leaving out any that would be empty:
+
+```markdown
+# <chat title>
+
+**Agent:** <agent> · **Session:** `<id>` · **Folder:** `<cwd>` · **Dates:** <start> → <last activity>
+
+## Goal
+## What happened
+(numbered, in order; one line per meaningful step)
+## Decisions and why
+## Files and commits
+(paths touched, commits/PRs with hashes or links if they appear in the chat)
+## Open items
+## User preferences worth remembering
+```
+
+Keep it factual and short; quote nothing that looks like a secret.
+
+### 4. Report back
+
+Tell the user, briefly:
+
+- the folder path, and what is inside it (`SUMMARY.md`, `conversation-only.md`, `transcript-with-tool-logs.md`, `metadata.json`, `raw/`)
+- how the chat was found, when it was not `env:` (say which title was picked)
+- how many secrets were redacted, and that `raw/` keeps the originals verbatim
+- that the export stops at the moment it ran, so this final reply is not in it
+
+## Agent notes
+
+Where each agent stores chats, how the id is exposed, and the format quirks: [Claude Code](references/claude-code.md), [Codex](references/codex.md), [OpenCode](references/opencode.md), [Antigravity](references/antigravity.md), [Pi](references/pi.md). Read the relevant one only when an export fails or looks wrong.
