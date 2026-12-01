@@ -16,6 +16,16 @@
       },
       "category": "design",
       "source": "./mockup-first"
+    },
+    {
+      "name": "session-takeout",
+      "description": "Exports the current (or any past) Claude Code, Codex, OpenCode, Antigravity, Pi, or mca chat into a folder with a readable conversation, full tool-log transcript, raw copy, and summary, redacting secrets by default.",
+      "author": {
+        "name": "Mrinaal Arora",
+        "url": "https://github.com/aroramrinaal"
+      },
+      "category": "productivity",
+      "source": "./session-takeout"
     }
   ]
 }

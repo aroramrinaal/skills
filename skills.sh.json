@@ -2,7 +2,8 @@
   "$schema": "https://skills.sh/schemas/skills.sh.schema.json",
   "notGrouped": "bottom",
   "paths": [
-    "./mockup-first/skills"
+    "./mockup-first/skills",
+    "./session-takeout/skills"
   ],
   "groupings": [
     {
@@ -10,6 +11,13 @@
       "description": "In-situ UI exploration, visual direction, and design-before-code workflows.",
       "skills": [
         "mockup-first"
+      ]
+    },
+    {
+      "title": "Agent Workflow",
+      "description": "Tools for working with coding-agent sessions themselves: exporting, archiving, and handing off chats.",
+      "skills": [
+        "session-takeout"
       ]
     }
   ]

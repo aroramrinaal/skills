@@ -9,6 +9,7 @@ Every skill in this repository is packaged as a pure `agentskills.io` payload (`
 | Skill | Category | Description | Docs |
 |---|---|---|---|
 | `mockup-first` | Design & UI | Explores 2–3 visual UI mockup options staged *in situ* inside the real app before any code is edited, keeping the repo untouched until you pick one. | [README](mockup-first/README.md) · [SKILL.md](mockup-first/skills/mockup-first/SKILL.md) |
+| `session-takeout` | Agent Workflow | Exports the current (or any past) Claude Code, Codex, OpenCode, Antigravity, Pi, or mca chat into a folder with a readable conversation, full tool-log transcript, raw copy, and summary, redacting secrets by default. | [README](session-takeout/README.md) · [SKILL.md](session-takeout/skills/session-takeout/SKILL.md) |
 
 ## Install
 
@@ -35,6 +36,7 @@ Add the marketplace once, then install only the packages you want:
 ```text
 /plugin marketplace add aroramrinaal/skills
 /plugin install mockup-first@aroramrinaal-skills
+/plugin install session-takeout@aroramrinaal-skills
 ```
 
 Or from a shell:
@@ -42,6 +44,7 @@ Or from a shell:
 ```bash
 claude plugin marketplace add aroramrinaal/skills
 claude plugin install mockup-first@aroramrinaal-skills
+claude plugin install session-takeout@aroramrinaal-skills
 ```
 
 Update later with `/plugin marketplace update aroramrinaal-skills`.
@@ -81,6 +84,7 @@ skills/
 ├── scripts/
 │   ├── install.sh                  # Multi-agent local symlink installer
 │   └── validate_monorepo.py        # Spec & manifest validator
+├── session-takeout/                # Chat export skill package (same layout as below)
 └── mockup-first/                   # Self-contained skill package
     ├── .claude-plugin/
     │   └── plugin.json
@@ -101,6 +105,7 @@ skills/
 ```bash
 python3 scripts/validate_monorepo.py
 python3 -m unittest discover -s mockup-first/test -v
+python3 -m unittest discover -s session-takeout/test -v
 ```
 
 CI also cross-checks every skill with the official [Agent Skills reference validator](https://github.com/agentskills/agentskills/tree/main/skills-ref) (`skills-ref`, pinned and hash-locked in [`.github/requirements/skills-ref.txt`](.github/requirements/skills-ref.txt)). It needs Python 3.11+, and the PyPI release installs the command as `agentskills`:
@@ -109,6 +114,7 @@ CI also cross-checks every skill with the official [Agent Skills reference valid
 python3 -m venv .venv-skills-ref
 .venv-skills-ref/bin/pip install --require-hashes --no-deps -r .github/requirements/skills-ref.txt
 .venv-skills-ref/bin/agentskills validate mockup-first/skills/mockup-first
+.venv-skills-ref/bin/agentskills validate session-takeout/skills/session-takeout
 ```
 
 With Claude Code installed, you can also validate the marketplace and plugin manifests directly:
@@ -116,6 +122,7 @@ With Claude Code installed, you can also validate the marketplace and plugin man
 ```bash
 claude plugin validate .
 claude plugin validate ./mockup-first
+claude plugin validate ./session-takeout
 ```
 
 ## Versioning & Caching

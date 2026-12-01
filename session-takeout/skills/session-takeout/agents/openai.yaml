@@ -1,0 +1,7 @@
+interface:
+  display_name: "Session Takeout"
+  short_description: "Export this chat to Markdown, a full transcript, and a summary"
+  default_prompt: "Use $session-takeout to export this chat to my Desktop with a summary."
+
+policy:
+  allow_implicit_invocation: true
