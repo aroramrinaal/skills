@@ -25,6 +25,7 @@ Or install a specific skill globally:
 
 ```bash
 npx skills add aroramrinaal/skills --skill mockup-first -g
+npx skills add aroramrinaal/skills --skill session-takeout -g
 ```
 
 Update installed skills later with `npx skills update`.
