@@ -3,7 +3,27 @@ name: CI
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - "README.md"
+      - "*/README.md"
+      - "LICENSE"
+      - "*/LICENSE"
+      - ".gitignore"
   pull_request:
+    paths-ignore:
+      - "README.md"
+      - "*/README.md"
+      - "LICENSE"
+      - "*/LICENSE"
+      - ".gitignore"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   validate-and-test:
@@ -48,8 +68,6 @@ jobs:
   # skills-ref needs Python >= 3.11 and must not affect the 3.10 matrix above.
   official-spec-validator:
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
 
     steps:
       - uses: actions/checkout@v4
