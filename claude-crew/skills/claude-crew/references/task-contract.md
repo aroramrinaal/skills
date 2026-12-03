@@ -12,7 +12,7 @@ Claude starts with none of your conversation. Write the brief for a capable engi
 | Context | Repo and branch. Files and docs to read first, by path. Applicable `AGENTS.md`, `CLAUDE.md` or `GEMINI.md` rules; restricted mode does not load them automatically. What you already know or ruled out. |
 | Scope | Paths to change (implement) or focus on (review). What's off-limits. |
 | Acceptance criteria | Statements you can check afterwards. |
-| Checks | Exact commands. Each one needs a matching `--allow` rule, or Claude's attempt is denied. |
+| Checks | Exact commands, written as Claude should run them. Each one needs a matching `--allow` rule, or Claude's attempt is denied: `Bash(npm test *)` matches `npm test -- auth`, not `npx jest` or `cd web && npm test`. |
 | Limits | Anything the flags don't cover, for example "no new dependencies". |
 
 ```text
@@ -67,7 +67,7 @@ The relay passes a JSON schema with `--json-schema`, so Claude's final answer co
 | `status` | `completed` requires process success and a valid report. Terminal failures: `error`, `timed_out`, `interrupted`, `claude_unavailable`. Active/reserved: `queued`, `running`, `stopping`, `orphaned` (stop unconfirmed) |
 | `worktree` | Implement runs: `repo`, `path`, `branch` and the `base` commit |
 | `request` | Effective model, effort, per-invocation limits, `--allow` rules, `resume_from`, and explicit `overrides`. Omitted options inherit on resume |
-| `claude` | Session/version, process outcome, turns, models, denials, errors, result text and transcript. `session_cost_usd` is the estimated conversation total; `cost_usd` is its compatibility alias. `cost_delta_usd` is the difference from the latest completed predecessor when known, otherwise null |
+| `claude` | Session/version, process outcome, turns, models, denials, errors, result text and transcript. `stop_reason`, `terminal_reason` and `api_error_status` explain how it ended; `usage` holds token counts and `model_costs_usd` the cost per model. `session_cost_usd` is the estimated conversation total; `cost_usd` is its compatibility alias. `cost_delta_usd` is the difference from the latest completed predecessor when known, otherwise null |
 | `claimed` | Claude's report (above), or `null` if it didn't return one |
 | `observed` | What the relay saw in git: `changed_files`, `commits` added, and `read_only_violation` for review runs |
 | `verification` | Your verdict. It stays `pending` until `relay.py verify` records `confirmed`, `partial` or `rejected` with the checks you ran |

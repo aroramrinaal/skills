@@ -28,6 +28,7 @@ The details each agent reads before its first run are in [`references/hosts.md`]
 
 - [Claude Code](https://code.claude.com/docs/en/getting-started) 2.1.259 or later, signed in. The relay checks the flags it needs and refuses older versions rather than running with weaker permissions.
 - Python 3.9+, `git` and `ps`, on macOS or Linux.
+- If `ANTHROPIC_API_KEY` is set in the agent's environment, Claude Code bills runs to that key instead of your subscription. `preflight` and every run record say so.
 - An agent that can run shell commands with network access and access to Claude Code's stored credentials (outside its sandbox, where it has one).
 
 ## Install
@@ -55,7 +56,7 @@ The calling agent writes a bounded brief. [`scripts/relay.py`](skills/claude-cre
 | Commands | Read-only git, plus `--allow` rules | Also file commands like `mkdir` and `mv` |
 | Folder | The repo | A new worktree on branch `crew/<name>` |
 
-Every run uses Claude's restricted profile, disables MCP, Chrome and skills, and sets commit/push deny rules, a turn limit, a timeout and a structured report schema. User, project and local Claude settings and automatic `CLAUDE.md` loading are excluded, so the brief carries the repository's instructions. Managed policy still applies. These are tool permissions, not an OS sandbox: authorized shell commands can have side effects, and the read-only tripwire cannot see ignored files or changes outside the repository.
+Every run uses Claude's restricted profile, disables MCP, Chrome and skills, and sets a turn limit, a timeout and a structured report schema. Deny rules block state-changing git commands (`commit`, `push`, `reset`, `rebase`, `merge`, `checkout`, `switch`, `stash`, `worktree`, and the `git -C`/`git -c` forms that would slip past them), and deny beats any `--allow` rule. Each session is named `claude-crew <mode> <run_id>` so it is easy to find with `claude --resume`. User, project and local Claude settings and automatic `CLAUDE.md` loading are excluded, so the brief carries the repository's instructions. Managed policy still applies. These are tool permissions, not an OS sandbox: authorized shell commands can have side effects, and the read-only tripwire cannot see ignored files or changes outside the repository. `--sandbox` adds Claude Code's own OS sandbox for Bash (Seatbelt on macOS, bubblewrap on Linux) with no unsandboxed retries, and fails the run rather than running unsandboxed where it is unavailable.
 
 The skill tells agents to start runs in the background, because most agents stop a shell command after 10–60 seconds and a Claude run takes minutes. The background worker detaches into its own process group and session, so the agent can poll with `relay.py status <run_id> --wait <seconds>` within its own limits.
 
@@ -86,6 +87,7 @@ claude-crew/
 │   ├── test_runner.py                 # Modes, resume, fork, errors, background runs
 │   ├── test_regressions.py            # Permissions, tripwire, process ownership, crash recovery
 │   ├── test_hosts.py                  # Host detection, worker rules, list --current
+│   ├── test_cli_options.py            # Deny rules, --sandbox, fallback models, session names, result details
 │   ├── test_skill_package.py          # Links, icons, running from a copied install
 │   └── test_live_cli.py               # Opt-in smoke tests against the real claude CLI
 └── skills/claude-crew/

@@ -74,7 +74,9 @@ EOF
 
 If your shell can't take a heredoc, write the brief to a file and pass `--brief <path>`.
 
-- `--allow RULE` (repeatable) lets Claude run a command without asking, for example `"Bash(pytest *)"`. Add one for every check in the brief. Broad forms such as `Bash` and `Bash(*)` are refused. These are tool permissions, not an OS sandbox; allow only commands that fit the mode and scope.
+- `--allow RULE` (repeatable) lets Claude run a command without asking, for example `"Bash(pytest *)"`. Add one for every check in the brief. Broad forms such as `Bash` and `Bash(*)` are refused. Rules match the literal command: `Bash(pytest *)` covers `pytest -q` but not `python -m pytest` or `cd app && pytest`, so write each check in the brief exactly as allowed. State-changing git commands (`commit`, `push`, `reset`, `checkout`, `-C`, ...) stay denied whatever you allow.
+- `--sandbox` also runs Claude's Bash commands in Claude Code's OS sandbox: writes only inside the working folder, network only to allowed domains. Use it when the checks don't need the network or files elsewhere. The run fails if the sandbox is unavailable (Linux needs bubblewrap). Without it, permissions are tool rules, not an OS sandbox; allow only commands that fit the mode and scope.
+- `--fallback-model sonnet,haiku` names models to try when the chosen one is overloaded.
 - `--max-turns` (default 50), `--max-budget-usd` and `--timeout` (seconds, default 1800) limit each invocation. The budget is a client-side estimate, not a billing ceiling, and applies per invocation, not per task.
 - `--base REF` starts the worktree from another commit (default `HEAD`). The user's uncommitted changes are not in the worktree.
 
@@ -87,7 +89,8 @@ Every command prints JSON; the record is saved as `~/.claude-crew/runs/<run_id>/
 - `status`: `completed` means Claude exited successfully with a valid report. It doesn't say the task is done. `error`, `timed_out`, `interrupted` and `claude_unavailable` are failures. `queued`, `running` and `stopping` are still active. `orphaned` means the stop could not be confirmed: inspect the recorded process group, and don't verify or resume the run.
 - `claimed`: Claude's report: `status`, `summary`, `findings`, `changed_files`, `checks`, `open_issues`.
 - `observed`: what the relay saw in git: `changed_files`, `commits`, `read_only_violation`.
-- `claude.session_id` is the Claude Code session. `claude.permission_denials` lists commands Claude tried and wasn't allowed to run.
+- `claude.session_id` is the Claude Code session. `claude.permission_denials` lists commands Claude tried and wasn't allowed to run. `claude.api_error_status` (for example 429 or 529) explains API failures.
+- `notes` flags anything you should pass on, such as `ANTHROPIC_API_KEY` being set, which bills runs to that key instead of the user's Claude subscription.
 
 ## 5. Verify, then record it
 
@@ -105,7 +108,7 @@ Verdicts are `confirmed`, `partial` and `rejected`. The relay stores yours apart
 
 `relay.py run --resume <run_id> --background --brief -` continues the same Claude session, folder and mode. Model, effort, limits and `--allow` rules are inherited; explicit options override them, new `--allow` rules add to the inherited ones, and `--clear-allow` drops them first. Send only what changed. `--fork` branches the conversation once the owning run has stopped; it reuses the same checkout, so it is not a parallel worker. A session or worktree can belong to only one active run.
 
-`relay.py list` shows recent runs with their session ids; `list --current` shows only runs from this chat. The user can open any session with `claude --resume <session_id>` from the run's folder.
+`relay.py list` shows recent runs with their session ids; `list --current` shows only runs from this chat. The user can open any session with `claude --resume <session_id>` from the run's folder; it is listed there as `claude-crew <mode> <run_id>`.
 
 ## Report to the user
 

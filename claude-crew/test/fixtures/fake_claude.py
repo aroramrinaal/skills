@@ -42,7 +42,9 @@ def main():
     stdin = sys.stdin.read()
     with open(os.environ["FAKE_CLAUDE_LOG"], "a") as log:
         log.write(json.dumps({"argv": argv, "cwd": os.getcwd(), "stdin": stdin,
-                              "pid": os.getpid(), "pgid": os.getpgrp()}) + "\n")
+                              "pid": os.getpid(), "pgid": os.getpgrp(),
+                              "env": {name: os.environ.get(name) for name in
+                                      ("CLAUDECODE", "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS")}}) + "\n")
     session_id = flag(argv, "--session-id") or flag(argv, "--resume")
     if "--fork-session" in argv:
         session_id = str(uuid.uuid4())
@@ -75,6 +77,7 @@ def main():
             "modelUsage": {},
             "permission_denials": [],
             "errors": ["Reached max turns (50)"],
+            "api_error_status": 529,
         }))
         return 1
     if scenario == "edit":
@@ -105,7 +108,11 @@ def main():
         "duration_ms": 1200,
         "total_cost_usd": float(os.environ.get("FAKE_CLAUDE_COST", "0.12")),
         "result": "Did the thing.",
-        "modelUsage": {"claude-sonnet-5-5": {}},
+        "modelUsage": {"claude-sonnet-5-5": {"costUSD": 0.12, "inputTokens": 10}},
+        "usage": {"input_tokens": 10, "output_tokens": 20, "server_tool_use": {"web_search_requests": 0}},
+        "stop_reason": "end_turn",
+        "terminal_reason": "completed",
+        "duration_api_ms": 900,
         "permission_denials": [{"tool_name": "Bash", "tool_use_id": "t1", "tool_input": {"command": "npm install"}}],
         "structured_output": report,
     }

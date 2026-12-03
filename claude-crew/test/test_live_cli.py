@@ -20,6 +20,8 @@ class LiveCliTests(RelayHarness):
         self.env.pop('FAKE_CLAUDE_LOG')
         if os.environ.get('CLAUDE_CREW_BIN'):
             self.env['CLAUDE_CREW_BIN'] = os.environ['CLAUDE_CREW_BIN']
+        if os.environ.get('ANTHROPIC_API_KEY'):  # live runs may authenticate with a key
+            self.env['ANTHROPIC_API_KEY'] = os.environ['ANTHROPIC_API_KEY']
         code, preflight = self.relay('preflight')
         self.assertEqual(code, 0, preflight)
         self.model = os.environ.get('CLAUDE_CREW_LIVE_MODEL', 'haiku')

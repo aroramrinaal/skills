@@ -54,8 +54,8 @@ MIN_CLAUDE_VERSION = (2, 1, 259)
 PROFILE_FLAGS = ["--restricted", "--permission-prompts", "none", "--no-chrome",
                  "--disable-slash-commands", "--strict-mcp-config",
                  "--mcp-config", '{"mcpServers":{}}']
-DEFAULT_REQUEST = {"model": None, "effort": None, "max_turns": 50,
-                   "max_budget_usd": None, "timeout_s": 1800, "allow": []}
+DEFAULT_REQUEST = {"model": None, "effort": None, "fallback_model": None, "max_turns": 50,
+                   "max_budget_usd": None, "timeout_s": 1800, "allow": [], "sandbox": False}
 
 READ_TOOLS = ["Read", "Glob", "Grep"]
 EXTRA_TOOLS = ("Bash", "WebFetch", "WebSearch")  # what --allow may add
@@ -66,7 +66,19 @@ GIT_READ_RULES = [
     "Bash(git status *)",
     "Bash(git blame *)",
 ]
-DENY_RULES = ["Bash(git commit *)", "Bash(git push *)", "mcp__*"]
+# Deny beats allow, so these hold even against a broad --allow such as Bash(git *).
+# `git -C`/`git -c` are denied because permission rules match the literal command,
+# so `git -C . commit` would otherwise slip past `Bash(git commit *)`.
+DENY_RULES = ["Bash(git commit *)", "Bash(git push *)", "Bash(git reset *)", "Bash(git rebase *)",
+              "Bash(git merge *)", "Bash(git checkout *)", "Bash(git switch *)", "Bash(git stash *)",
+              "Bash(git worktree *)", "Bash(git update-ref *)", "Bash(git -C *)", "Bash(git -c *)", "mcp__*"]
+# --sandbox: Claude Code's own OS sandbox (Seatbelt on macOS, bubblewrap on Linux) for Bash.
+# Sandboxed commands must still match an allow rule, may not retry unsandboxed, and the
+# run fails instead of silently running unsandboxed where the sandbox is unavailable.
+SANDBOX_SETTINGS = {"enabled": True, "autoAllowBashIfSandboxed": False,
+                    "allowUnsandboxedCommands": False, "failIfUnavailable": True}
+# A -p run waits for leftover background commands after its answer (10 minutes by default).
+BACKGROUND_WAIT_CEILING_MS = "60000"
 
 NAME_RE = re.compile(r"[a-z0-9][a-z0-9._-]{0,47}")
 RUN_ID_RE = re.compile(r"\d{8}-\d{6}-[0-9a-f]{4}")
@@ -249,11 +261,20 @@ def capabilities(binary):
                 r"unknown option|unexpected option|unrecognized", proc.stderr, re.I)
         except (OSError, subprocess.TimeoutExpired):
             pass
+    named = False
+    if flags_ok:  # optional: a display name only makes sessions easier to find
+        try:
+            proc = subprocess.run([binary, "--name", "claude-crew", "--help"],
+                                  capture_output=True, text=True, timeout=30)
+            named = proc.returncode == 0 and not re.search(
+                r"unknown option|unexpected option|unrecognized", proc.stderr, re.I)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
     return {"version": version, "minimum_version": ".".join(map(str, MIN_CLAUDE_VERSION)),
-            "version_supported": supported, "restricted_profile": bool(flags_ok)}
+            "version_supported": supported, "restricted_profile": bool(flags_ok), "session_names": named}
 
 
-def claude_args(record, version):
+def claude_args(record, caps):
     """The `claude -p` flags for a run. The brief itself goes in on stdin."""
     mode, request = record["mode"], record["request"]
     if mode == "review":
@@ -282,6 +303,12 @@ def claude_args(record, version):
     ]
     if request["max_budget_usd"] is not None:
         args += ["--max-budget-usd", str(request["max_budget_usd"])]
+    if request.get("fallback_model"):
+        args += ["--fallback-model", request["fallback_model"]]
+    if request.get("sandbox"):
+        args += ["--settings", json.dumps({"sandbox": SANDBOX_SETTINGS}, separators=(",", ":"))]
+    if caps.get("session_names"):
+        args += ["--name", f"claude-crew {record['mode']} {record['run_id']}"]
     if request["model"]:
         args += ["--model", request["model"]]
     if request["effort"]:
@@ -655,6 +682,16 @@ def read_result(record, stdout, stderr, status, error):
             if isinstance(result.get("errors", []), list) else [],
         result_text=result.get("result") if isinstance(result.get("result"), str) else None,
     )
+    for key in ("stop_reason", "terminal_reason", "api_error_status", "duration_api_ms"):
+        value = result.get(key)
+        claude[key] = value if type(value) in (str, int) else None
+    usage = result.get("usage")
+    claude["usage"] = ({key: value for key, value in usage.items() if type(value) in (int, float)}
+                       if isinstance(usage, dict) else None)
+    model_usage = result.get("modelUsage")
+    claude["model_costs_usd"] = ({name: data["costUSD"] for name, data in model_usage.items()
+                                  if isinstance(data, dict) and type(data.get("costUSD")) in (int, float)}
+                                 if isinstance(model_usage, dict) else {})
     cost = result.get("total_cost_usd")
     cost = cost if type(cost) in (int, float) and math.isfinite(cost) and cost >= 0 else None
     claude["cost_usd"] = claude["session_cost_usd"] = cost  # old field retained as an alias
@@ -673,6 +710,8 @@ def read_result(record, stdout, stderr, status, error):
             or (claude["result_text"] or "")[:500]
             or f"Claude Code ended with {claude['subtype']} (exit code {claude['exit_code']})"
         )
+        if claude["api_error_status"] is not None:
+            error += f" (API status {claude['api_error_status']})"
     if status == "completed" and report_error:
         status, error = "error", f"Claude returned an invalid or missing structured report: {report_error}"
     return status, error
@@ -735,7 +774,7 @@ def execute(record):
         record["claude"]["version"] = caps["version"]
         if not caps["restricted_profile"]:
             raise Fail(f"Claude Code {caps['minimum_version']}+ with the restricted profile is required; run claude update", 1, "error")
-        argv = [binary, *claude_args(record, caps["version"])]
+        argv = [binary, *claude_args(record, caps)]
         Path(files["run_dir"], "command.json").write_text(json.dumps(argv, indent=2))
         if record["mode"] == "review":
             root = git_root(record["cwd"])
@@ -811,7 +850,12 @@ def cmd_exec(args):
     if not same_process(record.get("child")) or record["child"]["pid"] != os.getpid():
         raise Fail("Claude launch ownership was not recorded")
     argv = json.loads(Path(record["files"]["run_dir"], "command.json").read_text())
-    os.execv(argv[0], argv)
+    env = dict(os.environ)
+    # The worker is a fresh top-level Claude Code session, even when the host itself was
+    # started from a Claude Code terminal.
+    env.pop("CLAUDECODE", None)
+    env.setdefault("CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS", BACKGROUND_WAIT_CEILING_MS)
+    os.execve(argv[0], argv, env)
 
 
 # --- commands --------------------------------------------------------------------
@@ -851,6 +895,10 @@ def cmd_preflight(args):
             report["auth"]["loggedIn"] = False
     except (OSError, subprocess.TimeoutExpired, ValueError, AttributeError):
         report["notes"].append("Could not read claude auth status.")
+    if report["auth"] is not None:
+        report["auth"]["api_key_env"] = bool(os.environ.get("ANTHROPIC_API_KEY"))
+    if os.environ.get("ANTHROPIC_API_KEY"):
+        report["notes"].append(API_KEY_NOTE)
     if not report["git"]:
         report["notes"].append("git is required for worktrees and the read-only tripwire.")
     logged_in = (report["auth"] or {}).get("loggedIn") is True
@@ -859,6 +907,10 @@ def cmd_preflight(args):
     report["ok"] = all((caps["restricted_profile"], logged_in, report["git"],
                         report["state_writable"], report["process_inspection"]))
     return emit(report, 0 if report["ok"] else 1)
+
+
+API_KEY_NOTE = ("ANTHROPIC_API_KEY is set, so Claude Code bills runs to that API key instead of a "
+                "signed-in Claude subscription.")
 
 
 def resolve_dir(value):
@@ -909,9 +961,9 @@ def check_allow_rules(rules):
 def effective_request(args, previous):
     inherited = {**DEFAULT_REQUEST, **((previous or {}).get("request") or {})}
     overrides = {}
-    for field, argument in (("model", "model"), ("effort", "effort"),
+    for field, argument in (("model", "model"), ("effort", "effort"), ("fallback_model", "fallback_model"),
                             ("max_turns", "max_turns"), ("max_budget_usd", "max_budget_usd"),
-                            ("timeout_s", "timeout")):
+                            ("timeout_s", "timeout"), ("sandbox", "sandbox")):
         value = getattr(args, argument)
         if value is not None:
             inherited[field] = overrides[field] = value
@@ -924,6 +976,9 @@ def effective_request(args, previous):
     request = {key: inherited[key] for key in DEFAULT_REQUEST}
     if request["model"] and not MODEL_RE.fullmatch(request["model"]):
         raise Fail(f"--model {request['model']!r} doesn't look like a model alias or name")
+    fallback = request["fallback_model"]
+    if fallback and not all(MODEL_RE.fullmatch(part) for part in fallback.split(",")):
+        raise Fail(f"--fallback-model {fallback!r} should be model aliases or names separated by commas")
     if request["max_turns"] < 1 or request["timeout_s"] < 1:
         raise Fail("--max-turns and --timeout must be at least 1")
     budget = request["max_budget_usd"]
@@ -997,6 +1052,8 @@ def cmd_run(args):
         if host.get("also_detected"):
             notes.append(f"Variables from several agents are set ({', '.join([host['agent'], *host['also_detected']])}); "
                          f"recorded the host as {host['agent']}. Set CLAUDE_CREW_HOST to name the calling agent.")
+        if os.environ.get("ANTHROPIC_API_KEY"):
+            notes.append(API_KEY_NOTE)
         run_id = datetime.now().strftime("%Y%m%d-%H%M%S-") + secrets.token_hex(2)
         run_dir = runs_dir() / run_id
         run_dir.mkdir(parents=True, mode=0o700)
@@ -1014,7 +1071,9 @@ def cmd_run(args):
             "claude": {
                 "version": caps["version"], "session_id": session_id, "exit_code": None,
                 "subtype": None, "is_error": None, "num_turns": None, "duration_ms": None,
-                "cost_usd": None, "session_cost_usd": None, "cost_delta_usd": None,
+                "cost_usd": None, "session_cost_usd": None, "cost_delta_usd": None, "model_costs_usd": {},
+                "usage": None, "stop_reason": None, "terminal_reason": None, "api_error_status": None,
+                "duration_api_ms": None,
                 "models": [], "permission_denials": [], "errors": [], "result_text": None, "transcript": None,
             },
             "cost_baseline_usd": prior_cost, "claimed": None, "report_error": None,
@@ -1144,6 +1203,10 @@ def build_parser():
                      help="extra permission rule, e.g. 'Bash(npm test *)' (repeatable)")
     run.add_argument("--clear-allow", action="store_true", help="discard inherited --allow rules before adding new ones")
     run.add_argument("--max-turns", type=int, default=None)
+    run.add_argument("--fallback-model", metavar="MODEL[,MODEL]",
+                     help="models to try in order when the main one is overloaded or unavailable")
+    run.add_argument("--sandbox", action=argparse.BooleanOptionalAction, default=None,
+                     help="run Claude's Bash commands in Claude Code's OS sandbox (inherited on resume)")
     run.add_argument("--max-budget-usd", type=float)
     run.add_argument("--timeout", type=int, default=None, help="seconds before the relay stops Claude (default: 1800; inherited on resume)")
     run.add_argument("--resume", metavar="RUN_OR_SESSION", help="send the brief as a follow-up in an earlier run's Claude session")
