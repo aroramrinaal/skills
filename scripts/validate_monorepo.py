@@ -319,10 +319,15 @@ def validate_marketplace(
                 )
 
     for sname, sdir in discovered_skills.items():
-        if sdir.resolve() not in registered_skill_dirs:
-            errors.append(
-                f"Skill {sname!r} at {sdir.relative_to(REPO_ROOT)} is not registered in .claude-plugin/marketplace.json"
-            )
+        if sdir.resolve() in registered_skill_dirs:
+            continue
+        # A package without .claude-plugin/ is Agent Skills-only: it is deliberately not offered to
+        # Claude Code (e.g. claude-crew, which delegates work *to* Claude Code from other agents).
+        if not (sdir.parent.parent / ".claude-plugin").exists():
+            continue
+        errors.append(
+            f"Skill {sname!r} at {sdir.relative_to(REPO_ROOT)} is not registered in .claude-plugin/marketplace.json"
+        )
 
     return errors
 
