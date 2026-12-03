@@ -148,7 +148,9 @@ Nobody is watching this session: no one can answer questions or approve permissi
 - Work only on the task in the brief, inside the working directory.
 - Do not commit, push, rebase, reset or switch branches. The calling agent reviews and lands the work.
 - If you are blocked or the brief is ambiguous, stop and say so in the report instead of guessing.
-- Report checks honestly. Mark a check passed only if you ran it and saw it pass; mark denied commands as denied."""
+- Report checks honestly. Mark a check passed only if you ran it and saw it pass; mark denied commands as denied.
+- Run each allowed command on its own, not chained with `&&`, `;` or pipes, or it is denied.
+- Stop any background command before you finish: a run that is still waiting on one can lose its report."""
 
 MODE_RULES = {
     "review": "Mode: review. This run is read-only: do not create, edit or delete files. "
@@ -177,6 +179,10 @@ def now():
 
 
 def emit(payload, code=0):
+    if isinstance(payload, dict) and "baseline" in payload:
+        # The read-only baseline hashes every file in the repo; it stays in run.json, out of the
+        # agent's context, where a large repository would turn every status poll into pages of hashes.
+        payload = {key: value for key, value in payload.items() if key != "baseline"}
     print(json.dumps(payload, indent=2))
     return code
 

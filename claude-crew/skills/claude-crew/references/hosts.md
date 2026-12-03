@@ -18,6 +18,7 @@ Covers the Codex CLI, desktop app and IDE extension.
 - **Install.** Codex reads `~/.agents/skills/` (and `~/.codex/skills/`, plus `.agents/skills/` in a repository). The user can invoke the skill with `$claude-crew`.
 - **Sandbox.** Codex's sandbox blocks network access and writes outside the workspace, so `claude` can't reach its API, its stored credentials or `~/.claude-crew` from inside it. Run each relay command with `sandbox_permissions: "require_escalated"` and a one-line `justification`, for example "claude-crew relay: runs Claude Code, which needs network, its credentials and ~/.claude-crew". If escalation is refused or the approval policy doesn't allow it, stop and tell the user; don't try to work around it.
 - **Time.** A shell command stops after 10 s unless you pass a larger `timeout_ms`. Give every relay command `timeout_ms` at least 60 s longer than its `--wait`.
+- **Worktrees.** Implementation worktrees live in `~/.claude-crew/worktrees/`, outside the workspace. Reading the diff and rerunning checks there also needs `require_escalated`; say so in the justification ("claude-crew verify: read and test Claude's worktree").
 - **Chat id.** `CODEX_THREAD_ID`. `list --current` shows this thread's runs.
 
 ## Antigravity
@@ -54,7 +55,7 @@ A custom harness can run this skill if it:
 2. Has a shell tool that can run `python3` with the user's network access and home folder, keeping `HOME` and `PATH` so `claude` finds its credentials. A sandboxed shell needs a way to run single commands outside the sandbox.
 3. Either lets a command run for `--timeout` plus a minute, or lets the model poll, as above.
 
-To label runs, set `CLAUDE_CREW_HOST=<agent-name>` (lowercase letters, digits, `.`, `_`, `-`) and `CLAUDE_CREW_HOST_SESSION=<chat id>` in the shell tool's environment. The record's `host` then names your agent, the worker's instructions mention it, and `list --current` filters by that chat. When several agents' variables are set (for example Codex started from another agent's terminal), the relay records the first match and adds a note; setting `CLAUDE_CREW_HOST` settles it.
+Codex, Antigravity, mca, OpenCode and Pi are detected automatically; don't set these variables there. To label runs from another harness, set `CLAUDE_CREW_HOST=<agent-name>` (lowercase letters, digits, `.`, `_`, `-`) and `CLAUDE_CREW_HOST_SESSION=<chat id>` in the shell tool's environment. The record's `host` then names your agent, the worker's instructions mention it, and `list --current` filters by that chat. When several agents' variables are set (for example Codex started from another agent's terminal), the relay records the first match and adds a note; setting `CLAUDE_CREW_HOST` settles it.
 
 ## Claude Code
 

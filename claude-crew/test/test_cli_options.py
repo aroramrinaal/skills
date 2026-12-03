@@ -84,3 +84,17 @@ class CliOptionTests(RelayHarness):
         self.assertEqual(code, 0, report)
         self.assertIs(report["auth"]["api_key_env"], True)
         self.assertNotIn("sk-test-not-real", json.dumps(report))
+
+    def test_printed_records_leave_out_the_file_hash_baseline(self):
+        record = self.run_review()
+        self.assertNotIn("baseline", record)
+        stored = json.loads((self.tmp / "crew" / "runs" / record["run_id"] / "run.json").read_text())
+        self.assertIn("README.md", stored["baseline"]["paths"])
+        code, status = self.relay("status", record["run_id"])
+        self.assertNotIn("baseline", status)
+
+    def test_worker_is_told_how_allowed_commands_are_matched(self):
+        self.run_review()
+        prompt = self.flag(self.calls()[0]["argv"], "--append-system-prompt")
+        self.assertIn("not chained", prompt)
+        self.assertIn("background command", prompt)
