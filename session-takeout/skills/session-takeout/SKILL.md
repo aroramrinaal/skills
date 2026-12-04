@@ -11,7 +11,7 @@ license: MIT
 compatibility: Claude Code, Codex, OpenCode, Antigravity, Pi, and mca on macOS or Linux. Requires Python 3.10+; archived Codex chats also need the zstd CLI or Python 3.14+.
 metadata:
   author: aroramrinaal
-  version: "0.2.0"
+  version: "0.2.1"
 ---
 
 # Session Takeout
