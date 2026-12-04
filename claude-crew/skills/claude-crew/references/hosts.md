@@ -26,9 +26,12 @@ Covers the Codex CLI, desktop app and IDE extension.
 Covers the Antigravity desktop app and the Antigravity CLI.
 
 - **Install.** Global skills live in `~/.gemini/config/skills/`; a project's skills live in `.agents/skills/`. Antigravity does not read `~/.agents/skills/`.
-- **Sandbox.** Set `BypassSandbox` on each `run_command` that runs the relay, and run the relay command by itself: Antigravity won't bypass the sandbox for a command chained with steps that must stay inside it. The user's terminal execution policy may still ask them to approve the command.
+- **Sandbox.** The terminal sandbox has no network and can't write to `~/.claude-crew` or `~/.claude`. Set `BypassSandbox` on each `run_command` that runs the relay, and run the relay command by itself: Antigravity won't bypass the sandbox for a command chained with steps that must stay inside it. Under the Default permission preset the user approves each unsandboxed command; Auto mode may let it through. To stop the prompts, the user can choose "always allow" for commands that start with `python3 <skill-dir>/scripts/relay.py`, which saves a `command(...)` (or `unsandboxed(...)`) rule. Don't add rules yourself.
+- **Brief.** Write the brief to a file with your file tool and pass `--brief <path>` instead of a heredoc.
+- **Worktrees.** Implementation worktrees in `~/.claude-crew/worktrees/` are outside the workspace, so reading them with file tools asks the user unless non-workspace reads are allowed. Inspecting them with `git -C <worktree> diff` and rerunning checks there also needs `BypassSandbox`.
 - **Time.** `run_command` waits at most 10 s (`WaitMsBeforeAsync`); a longer command keeps running and you collect it with `command_status`. Start runs with `--background`, then run `status <run_id> --wait 60` and read its output with `command_status` if it goes asynchronous.
-- **Chat id.** `ANTIGRAVITY_CONVERSATION_ID`.
+- **Chat id.** `ANTIGRAVITY_CONVERSATION_ID`. The relay never passes Antigravity's `ANTIGRAVITY_CSRF_TOKEN` or `ANTIGRAVITY_LS_ADDRESS` to Claude.
+- **CLI.** The Antigravity CLI (`agy`) uses the same global customization folder, `~/.gemini/config/`. Its sandbox and approval prompts follow `~/.gemini/antigravity-cli/settings.json`; in `--mode=auto` it decides which unsandboxed commands still need approval.
 
 ## mca (minimal-coding-agent)
 

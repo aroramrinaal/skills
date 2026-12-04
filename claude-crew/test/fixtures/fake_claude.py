@@ -44,7 +44,9 @@ def main():
         log.write(json.dumps({"argv": argv, "cwd": os.getcwd(), "stdin": stdin,
                               "pid": os.getpid(), "pgid": os.getpgrp(),
                               "env": {name: os.environ.get(name) for name in
-                                      ("CLAUDECODE", "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS")}}) + "\n")
+                                      ("CLAUDECODE", "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS",
+                                       "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB", "ANTIGRAVITY_CSRF_TOKEN",
+                                       "ANTIGRAVITY_LS_ADDRESS")}}) + "\n")
     session_id = flag(argv, "--session-id") or flag(argv, "--resume")
     if "--fork-session" in argv:
         session_id = str(uuid.uuid4())

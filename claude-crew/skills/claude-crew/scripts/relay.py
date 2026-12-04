@@ -55,7 +55,8 @@ PROFILE_FLAGS = ["--restricted", "--permission-prompts", "none", "--no-chrome",
                  "--disable-slash-commands", "--strict-mcp-config",
                  "--mcp-config", '{"mcpServers":{}}']
 DEFAULT_REQUEST = {"model": None, "effort": None, "fallback_model": None, "max_turns": 50,
-                   "max_budget_usd": None, "timeout_s": 1800, "allow": [], "sandbox": False}
+                   "max_budget_usd": None, "timeout_s": 1800, "allow": [], "sandbox": False,
+                   "scrub_env": True}
 
 READ_TOOLS = ["Read", "Glob", "Grep"]
 EXTRA_TOOLS = ("Bash", "WebFetch", "WebSearch")  # what --allow may add
@@ -79,6 +80,9 @@ SANDBOX_SETTINGS = {"enabled": True, "autoAllowBashIfSandboxed": False,
                     "allowUnsandboxedCommands": False, "failIfUnavailable": True}
 # A -p run waits for leftover background commands after its answer (10 minutes by default).
 BACKGROUND_WAIT_CEILING_MS = "60000"
+# Variables a host's shell hands its own commands to control the host itself. Claude never
+# needs them, and Antigravity's token lets any process drive its local language server.
+HOST_CONTROL_VARIABLES = ("ANTIGRAVITY_CSRF_TOKEN", "ANTIGRAVITY_LS_ADDRESS")
 
 NAME_RE = re.compile(r"[a-z0-9][a-z0-9._-]{0,47}")
 RUN_ID_RE = re.compile(r"\d{8}-\d{6}-[0-9a-f]{4}")
@@ -860,7 +864,13 @@ def cmd_exec(args):
     # The worker is a fresh top-level Claude Code session, even when the host itself was
     # started from a Claude Code terminal.
     env.pop("CLAUDECODE", None)
+    for name in HOST_CONTROL_VARIABLES:
+        env.pop(name, None)
     env.setdefault("CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS", BACKGROUND_WAIT_CEILING_MS)
+    if record["request"].get("scrub_env", True):
+        # Claude Code keeps its own credentials but strips API keys, tokens and passwords from
+        # the environment of the commands it runs, so a prompt injection can't read them.
+        env["CLAUDE_CODE_SUBPROCESS_ENV_SCRUB"] = "1"
     os.execve(argv[0], argv, env)
 
 
@@ -969,7 +979,7 @@ def effective_request(args, previous):
     overrides = {}
     for field, argument in (("model", "model"), ("effort", "effort"), ("fallback_model", "fallback_model"),
                             ("max_turns", "max_turns"), ("max_budget_usd", "max_budget_usd"),
-                            ("timeout_s", "timeout"), ("sandbox", "sandbox")):
+                            ("timeout_s", "timeout"), ("sandbox", "sandbox"), ("scrub_env", "scrub_env")):
         value = getattr(args, argument)
         if value is not None:
             inherited[field] = overrides[field] = value
@@ -1213,6 +1223,9 @@ def build_parser():
                      help="models to try in order when the main one is overloaded or unavailable")
     run.add_argument("--sandbox", action=argparse.BooleanOptionalAction, default=None,
                      help="run Claude's Bash commands in Claude Code's OS sandbox (inherited on resume)")
+    run.add_argument("--scrub-env", action=argparse.BooleanOptionalAction, default=None,
+                     help="strip API keys, tokens and passwords from the environment of Claude's commands "
+                          "(default: on; --no-scrub-env for checks that need them; inherited on resume)")
     run.add_argument("--max-budget-usd", type=float)
     run.add_argument("--timeout", type=int, default=None, help="seconds before the relay stops Claude (default: 1800; inherited on resume)")
     run.add_argument("--resume", metavar="RUN_OR_SESSION", help="send the brief as a follow-up in an earlier run's Claude session")

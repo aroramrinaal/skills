@@ -76,6 +76,27 @@ class CliOptionTests(RelayHarness):
         self.run_review(CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS="5000")
         self.assertEqual(self.calls()[1]["env"]["CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS"], "5000")
 
+    def test_commands_claude_runs_get_a_scrubbed_environment_by_default(self):
+        first = self.run_review()
+        self.assertIs(first["request"]["scrub_env"], True)
+        self.assertEqual(self.calls()[0]["env"]["CLAUDE_CODE_SUBPROCESS_ENV_SCRUB"], "1")
+        code, resumed = self.relay("run", "--resume", first["run_id"], "--no-scrub-env", "--brief", "-")
+        self.assertEqual(code, 0, resumed)
+        self.assertIsNone(self.calls()[1]["env"]["CLAUDE_CODE_SUBPROCESS_ENV_SCRUB"])
+        self.assertEqual(resumed["request"]["overrides"], {"scrub_env": False})
+        code, again = self.relay("run", "--resume", resumed["run_id"], "--brief", "-")
+        self.assertEqual(code, 0, again)
+        self.assertIsNone(self.calls()[2]["env"]["CLAUDE_CODE_SUBPROCESS_ENV_SCRUB"])  # inherited
+
+    def test_host_control_tokens_never_reach_claude(self):
+        record = self.run_review(ANTIGRAVITY_CONVERSATION_ID="conv-1", ANTIGRAVITY_CSRF_TOKEN="csrf-not-real",
+                                 ANTIGRAVITY_LS_ADDRESS="127.0.0.1:5387")
+        env = self.calls()[0]["env"]
+        self.assertIsNone(env["ANTIGRAVITY_CSRF_TOKEN"])
+        self.assertIsNone(env["ANTIGRAVITY_LS_ADDRESS"])
+        self.assertEqual(record["host"]["agent"], "antigravity")
+        self.assertNotIn("csrf-not-real", json.dumps(record))
+
     def test_api_key_billing_is_flagged(self):
         record = self.run_review(ANTHROPIC_API_KEY="sk-test-not-real")
         self.assertTrue(any("ANTHROPIC_API_KEY" in note for note in record["notes"]))
