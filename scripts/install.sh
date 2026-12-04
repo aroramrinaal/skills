@@ -6,7 +6,7 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
 MODE="install"
 FORCE=0
-SELECTED_TARGETS="agents,claude,codex,cursor,opencode,gemini"
+SELECTED_TARGETS="agents,claude,codex,cursor,opencode,gemini,antigravity"
 SELECTED_SKILLS=""
 
 usage() {
@@ -22,7 +22,10 @@ Options:
   --force           Replace conflicting symlinks (never deletes real directories)
   --skill LIST      Comma-separated skill names to operate on (default: all discovered skills)
   --targets LIST    Comma-separated subset of: agents,claude,codex,cursor,opencode,gemini,antigravity
-                    (default: agents,claude,codex,cursor,opencode,gemini; Antigravity & mca read ~/.agents/skills)
+                    (default: all of them; mca reads ~/.agents/skills, Antigravity reads ~/.gemini/config/skills)
+
+Packages without .claude-plugin/plugin.json (such as claude-crew, which delegates
+to Claude Code) are not Claude Code skills and are never linked into ~/.claude/skills.
   -h, --help        Show this help
 EOF
 }
@@ -59,9 +62,14 @@ target_dir_for() {
     cursor)      printf '%s\n' "${HOME}/.cursor/skills" ;;
     opencode)    printf '%s\n' "${XDG_CONFIG_HOME:-${HOME}/.config}/opencode/skills" ;;
     gemini)      printf '%s\n' "${HOME}/.gemini/skills" ;;
-    antigravity) printf '%s\n' "${HOME}/.gemini/antigravity/skills" ;;
+    antigravity) printf '%s\n' "${HOME}/.gemini/config/skills" ;;
     *) echo "Unknown target: $1" >&2; return 2 ;;
   esac
+}
+
+# True when TARGET is Claude Code and SKILL_SRC's package is not a Claude Code plugin.
+not_for_claude() {
+  [[ "$1" == "claude" && ! -f "$(dirname "$(dirname "$2")")/.claude-plugin/plugin.json" ]]
 }
 
 # Discover all <repo>/<pkg>/skills/<name>/SKILL.md directories, excluding non-package folders.
@@ -121,6 +129,10 @@ for skill_src in "${FILTERED_SKILLS[@]}"; do
     for target in "${TARGETS[@]}"; do
       base="$(target_dir_for "${target}")"
       dest="${base}/${skill_name}"
+      if not_for_claude "${target}" "${skill_src}"; then
+        printf '[n/a]     %-14s %-11s not a Claude Code skill (no .claude-plugin/plugin.json)\n' "${skill_name}" "${target}"
+        continue
+      fi
       mkdir -p "${base}"
 
       if [[ -L "${dest}" ]]; then
@@ -169,6 +181,10 @@ for skill_src in "${FILTERED_SKILLS[@]}"; do
   for target in "${TARGETS[@]}"; do
     base="$(target_dir_for "${target}")"
     dest="${base}/${skill_name}"
+    if not_for_claude "${target}" "${skill_src}"; then
+      printf '[n/a]     %-14s %-11s not a Claude Code skill\n' "${skill_name}" "${target}"
+      continue
+    fi
     if [[ -L "${dest}" && -f "${dest}/SKILL.md" ]]; then
       current="$(canonical_path "${dest}")"
       if [[ "${current}" == "${skill_src}" ]]; then

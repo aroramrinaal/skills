@@ -3,7 +3,8 @@
   "notGrouped": "bottom",
   "paths": [
     "./mockup-first/skills",
-    "./session-takeout/skills"
+    "./session-takeout/skills",
+    "./claude-crew/skills"
   ],
   "groupings": [
     {
@@ -15,9 +16,10 @@
     },
     {
       "title": "Agent Workflow",
-      "description": "Tools for working with coding-agent sessions themselves: exporting, archiving, and handing off chats.",
+      "description": "Tools for working with coding-agent sessions themselves: exporting, archiving, and handing off chats, and delegating work between agents.",
       "skills": [
-        "session-takeout"
+        "session-takeout",
+        "claude-crew"
       ]
     }
   ]
