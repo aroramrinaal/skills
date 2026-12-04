@@ -31,7 +31,7 @@ Every env var above was checked against the agent's own code or by running the a
 
 1. **Detect the agent** by walking up the process tree (the innermost `claude`, `codex`, `opencode`, Antigravity `language_server`, `pi`, or `mca`), then fall back to env vars.
 2. **Find the chat**, in this order: the agent's own session-id env var → a random marker the agent wrote into its own log → the newest chat for the current folder. The method used is recorded in `metadata.json` as `detection`.
-3. **Render** with [`scripts/takeout.py`](skills/session-takeout/scripts/takeout.py), a single standard-library Python file (3.10+). It reads agent storage read-only and snapshots live SQLite databases (db + WAL + SHM) to a temp copy before opening them.
+3. **Render** with [`scripts/takeout.py`](skills/session-takeout/scripts/takeout.py), a standard-library-only Python CLI (3.10+) whose code lives in the `takeout_lib` package beside it, one module per agent. It reads agent storage read-only and snapshots live SQLite databases (db + WAL + SHM) to a temp copy before opening them.
 4. **Redact** API keys, tokens, JWTs, private keys, URL credentials, and `*_TOKEN=`/`*_SECRET=`-style assignments in the Markdown and metadata. This is on by default; `raw/` stays verbatim.
 5. **Summarise.** The agent writes `SUMMARY.md` itself: for the current chat the whole conversation is already in its context, so no extra API call is needed. The export prints `for_summary` (a ready header line with local dates, the links the chat used, changed files, commits, and cost where the agent records it), so the agent reads nothing back from the export folder. It pipes the summary to `takeout.py summary`, which writes it with the same redaction, even where the agent's file tools can't write outside its workspace.
 
@@ -74,8 +74,20 @@ session-takeout/
     ├── SKILL.md
     ├── agents/openai.yaml             # Codex UI metadata
     ├── references/                    # One storage/format note per agent
-    └── scripts/takeout.py             # The exporter
+    └── scripts/
+        ├── takeout.py                 # The entry point agents run
+        └── takeout_lib/               # The exporter, one level deep
+            ├── agent_<name>.py        # One adapter per agent (six of them)
+            ├── agents.py              # Adapter registry; how to add an agent
+            ├── detection.py           # Which agent and chat is current
+            ├── redaction.py           # Secret redaction
+            ├── rendering.py           # Markdown output
+            ├── export.py              # Export folder and metadata.json
+            ├── cli.py                 # Subcommands
+            └── …                      # constants, errors, model, util, protobuf, facts
 ```
+
+Adding an agent means one new `takeout_lib/agent_<name>.py`, a line in `agents.py`, its rows in `constants.py`, and a `references/<name>.md`; the steps are in [`agents.py`](skills/session-takeout/scripts/takeout_lib/agents.py). Keep the package one level deep: the repo's validator and installer compile-check only `scripts/*.py` and `scripts/<dir>/*.py`.
 
 ## Tests
 
