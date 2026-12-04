@@ -12,7 +12,7 @@ from pathlib import Path
 
 from .constants import DISPLAY, VERSION
 from .model import Session
-from .util import home, to_iso
+from .util import home, local_display, to_iso
 from .redaction import redact, redact_strings
 from .rendering import render_conversation, render_transcript
 from .facts import summary_facts
@@ -41,7 +41,9 @@ def _exported_as(folder: Path, sess: Session) -> bool:
 
 
 def pick_folder(dest: Path, sess: Session) -> Path:
-    date = (sess.updated or sess.created or to_iso(dt.datetime.now().timestamp()))[:10]
+    # The folder's date is the chat's last activity in this machine's time zone, matching the local
+    # dates in the Markdown headers and SUMMARY.md (not UTC, which is a day off around midnight).
+    date = local_display(sess.updated or sess.created or to_iso(dt.datetime.now().timestamp()))[:10]
     base = f"{DISPLAY[sess.agent]} - {safe_name(sess.title)} ({date})"
     # A re-export refreshes the chat's existing folder, even when its title or date has changed
     # since (agents often retitle a chat after its first task); it is renamed to the current name.
