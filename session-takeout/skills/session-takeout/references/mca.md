@@ -19,13 +19,20 @@ Every line is `{"v": 1, "seq", "t", "type", …}`.
 
 | `type` | Rendered as |
 |---|---|
-| `session` | cwd, start time, git branch, mca version |
-| `prompt` | user turn (`text` as typed; the duplicated `message` role `user` is skipped) |
-| `request` | `message.reasoning` → thinking, `message.content` → reply, `message.tool_calls[].function` → tool calls; `partial` → interrupted note |
+| `session` | cwd, start time, git branch and remote, mca version, starting mode |
+| `prompt` | user turn (`text` as typed; the duplicated `message` role `user` is skipped); a changed `mode` adds a "Switched to … mode" note |
+| `request` | `notice` → note (e.g. the tool budget ran out), `message.reasoning` → thinking, `message.content` → reply, `message.tool_calls[].function` → tool calls; `partial` → interrupted note; `usage` and `cost` → `usage` |
 | `message` role `tool` | tool result (`content` may be a blob ref) |
 | `tool` with `ok: false` | marks that result as an error |
-| `title` | title (the last one wins) |
-| `task_end` with `canceled`/`error` | system note |
+| `instructions` | trigger `user` on a `SKILL.md` → "Skill loaded by the user" note; other files → transcript line (a model's own `skill` call already shows as a tool call) |
+| `permission` | transcript line with the tool, resource, and the person's answer |
+| `compaction` | `summary` → compaction block with the checkpoint text; `mask` → transcript line; its requests count in `usage` |
+| `model`, `effort`, `images_omitted` | transcript line |
+| `late_cost` | replaces that request's cost in `usage` |
+| `title` | title (the last one wins); its cost counts in `usage` |
+| `task_end` | `canceled`/`error` → system note; `kept` + `reason` → note; `patch` (diff blob) and `untracked` → changed files; `head` moving from the prompt's `head` → `commits` (`git log` in the chat's folder, read-only) |
+
+`github` / `github_write` tool calls with a `number` become pull request (or, for `view: issue`, issue) links, using `repository` or the session's GitHub remote.
 
 ## Built-in alternative
 

@@ -252,6 +252,63 @@ def mca_fixture(home: Path, cwd: str = "/work/mca") -> Path:
     ])
 
 
+MCA_RICH_ID = "ses_fe5dc05834c406PhqGKmRoJ21W"
+
+
+def mca_rich_fixture(home: Path, cwd: str = "/work/mca") -> Path:
+    """A plan-then-build mca chat with the lines the basic fixture lacks: runtime notice, permission,
+    user-started skill, mode switch, compaction, costs (one replaced by late_cost), and a task patch."""
+    root = home / ".local" / "share" / "mca"
+    (root / "blobs").mkdir(parents=True)
+    (root / "blobs" / "patch1").write_text(
+        "diff --git a/src/a.ts b/src/a.ts\n--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1 +1 @@\n-x\n+y\n"
+        "diff --git a/docs/b.md b/docs/b.md\n", encoding="utf-8",
+    )
+    line = lambda seq, kind, **kw: {"v": 1, "seq": seq, "t": "2026-12-04T06:04:50.000Z", "type": kind, **kw}  # noqa: E731
+    call = lambda cid, name, args: {"id": cid, "type": "function", "function": {"name": name, "arguments": json.dumps(args)}}  # noqa: E731
+    usage = {"promptTokens": 100, "completionTokens": 10, "cachedTokens": 50, "reasoningTokens": 5}
+    return write_jsonl(root / "sessions" / "mca-rich" / f"{MCA_RICH_ID}.jsonl", [
+        line(1, "session", id=MCA_RICH_ID, cwd=cwd, mode="plan", mca={"version": "0.1 dev"},
+             git={"branch": "feat/x", "remote": "github.com/o/r"}, provider="fireworks", model={"id": "kimi"}),
+        line(2, "prompt", text="Compare with https://code.claude.com/docs/en/headless please.", mode="plan", head="aaa111"),
+        line(3, "instructions", trigger="start", files=[{"path": "AGENTS.md", "scope": ".", "bytes": 1, "sha256": "x"}]),
+        line(4, "request", turn=1, provider="fireworks", model="kimi", responseId="r1", cost=0.10, usage=usage, message={
+            "role": "assistant", "content": None, "tool_calls": [
+                call("w1", "web_fetch", {"url": "https://code.claude.com/docs/en/cli-reference", "fresh": True}),
+                call("g1", "github", {"view": "diff", "number": 22, "path": "src/cli.ts"}),
+                call("r1c", "read", {"path": "/outside/notes.txt"}),
+            ]}),
+        line(5, "message", message={"role": "tool", "tool_call_id": "w1", "content": "docs page"}),
+        line(6, "message", message={"role": "tool", "tool_call_id": "g1", "content": "diff text"}),
+        line(7, "permission", tool="read", resource="/outside/notes.txt", decision="once"),
+        line(8, "message", message={"role": "tool", "tool_call_id": "r1c", "content": "notes"}),
+        line(9, "request", turn=2, provider="fireworks", model="kimi", responseId="r2", cost=0.20, usage=usage,
+             notice="MCA runtime notice. The 32-call tool budget has 1 remaining.", toolChoice="none", message={
+                 "role": "assistant",
+                 "content": "# Findings\n\n## Gaps\n\n```bash\n# not a heading\n```\n\nSee PR."}),
+        line(10, "late_cost", responseId="r2", cost=0.25),
+        line(11, "task_end", status="done", turns=2, tools=3, durationMs=10, head="aaa111"),
+        line(12, "title", title="Headless parity", source="model", cost=0.01),
+        line(13, "prompt", text="/skill session-takeout dump it", mode="build", head="aaa111"),
+        line(14, "instructions", trigger="user", files=[
+            {"path": "/home/u/.agents/skills/session-takeout/SKILL.md", "scope": "user", "bytes": 1, "sha256": "y"}]),
+        line(15, "compaction", turn=1, stage="summary", used=900, window=1000, kept=2,
+             message={"role": "user", "content": "Checkpoint: we compared the docs."},
+             requests=[{"provider": "fireworks", "model": "kimi", "effort": "max", "finishReason": "stop", "cost": 0.05, "usage": usage}]),
+        line(16, "request", turn=1, provider="fireworks", model="kimi", responseId="r3", cost=0.30, usage=usage, message={
+            "role": "assistant", "content": "Exporting.", "tool_calls": [
+                call("e1", "edit", {"path": "src/c.ts", "old": "a", "new": "b"}),
+                call("e2", "write", {"path": "src/failed.ts", "content": "x"}),
+            ]}),
+        line(17, "message", message={"role": "tool", "tool_call_id": "e1", "content": "ok"}),
+        line(18, "tool", callId="e1", name="edit", ok=True),
+        line(19, "message", message={"role": "tool", "tool_call_id": "e2", "content": "denied"}),
+        line(20, "tool", callId="e2", name="write", ok=False),
+        line(21, "task_end", status="done", turns=1, tools=2, durationMs=10, head="bbb222",
+             patch={"blob": "patch1", "bytes": 80}, untracked=["notes/new.md"]),
+    ])
+
+
 # --------------------------------------------------------------------------- harness
 
 
@@ -274,12 +331,15 @@ class TakeoutTestCase(unittest.TestCase):
                 os.environ[key] = value
         self._tmp.cleanup()
 
-    def run_cli(self, *args: str, env: dict[str, str] | None = None, cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
+    def run_cli(
+        self, *args: str, env: dict[str, str] | None = None, cwd: Path | None = None, stdin: str | None = None
+    ) -> subprocess.CompletedProcess[str]:
         full_env = {k: v for k, v in os.environ.items() if k not in SCRUB_ENV}
         full_env["HOME"] = str(self.home)
         full_env.update(env or {})
         return subprocess.run(
-            [sys.executable, str(TAKEOUT), *args], capture_output=True, text=True, env=full_env, cwd=cwd, check=False
+            [sys.executable, str(TAKEOUT), *args], capture_output=True, text=True, env=full_env, cwd=cwd, check=False,
+            input=stdin if stdin is not None else "",
         )
 
     def export(self, *args: str, env: dict[str, str] | None = None, cwd: Path | None = None) -> dict:
@@ -514,6 +574,85 @@ class McaTests(TakeoutTestCase):
         result = self.export("--agent", "mca", cwd=self.home)
         self.assertEqual((result["session_id"], result["detection"]), (MCA_ID, "newest-in-folder"))
 
+    def test_notes_permissions_skills_and_compaction_are_shown(self) -> None:
+        mca_rich_fixture(self.home)
+        result = self.export("--agent", "mca", "--session", MCA_RICH_ID)
+        conv, full = self.read(result, "conversation"), self.read(result, "transcript")
+        for text in (
+            "> **Note:** MCA runtime notice. The 32-call tool budget has 1 remaining.",
+            "> **Note:** Switched to Build mode.",
+            "> **Note:** Skill loaded by the user: session-takeout",
+            "Earlier context was compacted here.",
+        ):
+            self.assertIn(text, conv)
+            self.assertIn(text if "compacted" not in text else "Checkpoint: we compared the docs.", full)
+        self.assertIn("> Permission: read `/outside/notes.txt` — allowed once", full)
+        self.assertIn("> Instructions loaded: `AGENTS.md`", full)
+        self.assertIn("> This task changed 3 file(s): `src/a.ts`, `docs/b.md`, `notes/new.md`", full)
+        self.assertNotIn("Permission:", conv)  # one-line events stay in the transcript only
+        # The notice comes before the reply it explains; the reply's headings sit below the turn heading.
+        self.assertLess(conv.index("tool budget"), conv.index("### Findings"))
+        self.assertIn("#### Gaps", conv)
+        self.assertIn("# not a heading", conv)
+
+    def test_for_summary_has_header_links_files_commits_and_cost(self) -> None:
+        mca_rich_fixture(self.home)
+        result = self.export("--agent", "mca", "--session", MCA_RICH_ID)
+        facts = result["for_summary"]
+        self.assertTrue(facts["header"].startswith(f"**Agent:** mca · **Session:** `{MCA_RICH_ID}` · **Folder:** `/work/mca`"))
+        self.assertIn("**Dates:** ", facts["header"])
+        self.assertEqual(facts["dates_local"]["start"], takeout.local_display("2026-12-04T06:04:50+00:00"))
+        self.assertEqual(
+            [(link["url"], link["via"]) for link in facts["links"]],
+            [
+                ("https://code.claude.com/docs/en/headless", "user"),
+                ("https://code.claude.com/docs/en/cli-reference", "web_fetch"),
+                ("https://github.com/o/r/pull/22", "github"),
+            ],
+        )
+        self.assertEqual(facts["changed_files"], ["src/a.ts", "docs/b.md", "notes/new.md", "src/c.ts"])  # not the failed write
+        self.assertEqual(facts["commits"], [{"from": "aaa111", "to": "bbb222"}])  # /work/mca is not a Git checkout
+        usage = facts["usage"]
+        self.assertEqual(usage["requests"], 4)  # three replies and one compaction summary
+        self.assertEqual(usage["tokens"]["prompt"], 400)
+        self.assertEqual(usage["cost"], {"USD": 0.71})  # 0.10 + 0.25 (late) + 0.30 + 0.05 + title 0.01
+        meta = json.loads(Path(result["files"]["metadata"]).read_text())
+        self.assertEqual(meta["links"], facts["links"])
+        self.assertEqual(meta["extra"]["modes"], ["plan", "build"])
+        self.assertIn("summary --folder", result["summary_command"])
+        self.assertIn(f"--session {MCA_RICH_ID}", result["refresh_command"])
+
+
+class SummaryCommandTests(TakeoutTestCase):
+    def test_writes_redacted_summary_and_survives_reexport(self) -> None:
+        mca_fixture(self.home)
+        result = self.export("--agent", "mca", "--session", MCA_ID)
+        folder = result["folder"]
+        proc = self.run_cli("summary", "--folder", folder, stdin=f"# PR title\n\nKey was {FAKE_SECRET}\n")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        out = json.loads(proc.stdout)
+        self.assertEqual((out["replaced"], out["redaction"]["counts"]), (False, {"openai-key": 1}))
+        summary = Path(folder, "SUMMARY.md").read_text(encoding="utf-8")
+        self.assertNotIn(FAKE_SECRET, summary)
+        self.assertIn("[REDACTED:api-key]", summary)
+        again = self.export("--agent", "mca", "--session", MCA_ID)
+        self.assertTrue(again["summary_exists"])
+        meta = json.loads(Path(again["files"]["metadata"]).read_text())
+        self.assertIn("written_at", meta["summary"])  # kept across the re-export
+        replaced = self.run_cli("summary", "--folder", folder, stdin="# PR title\n")
+        self.assertTrue(json.loads(replaced.stdout)["replaced"])
+
+    def test_refuses_empty_input_and_non_export_folders(self) -> None:
+        mca_fixture(self.home)
+        folder = self.export("--agent", "mca", "--session", MCA_ID)["folder"]
+        empty = self.run_cli("summary", "--folder", folder, stdin="  \n")
+        self.assertEqual(empty.returncode, 2)
+        self.assertIn("empty", empty.stderr)
+        self.assertFalse(Path(folder, "SUMMARY.md").exists())
+        stray = self.run_cli("summary", "--folder", str(self.home), stdin="# x\n")
+        self.assertEqual(stray.returncode, 2)
+        self.assertIn("not a session-takeout export folder", stray.stderr)
+
 
 # --------------------------------------------------------------------------- CLI behaviour
 
@@ -639,6 +778,25 @@ class UnitTests(unittest.TestCase):
         self.assertEqual(takeout.prompt_title("fix it"), "fix it")
         self.assertLessEqual(len(takeout.prompt_title("word " * 40)), 60)
         self.assertEqual(takeout.safe_name("Use $skill `now`: a/b"), "Use skill now a b")
+
+    def test_demote_headings_skips_code(self) -> None:
+        text = "# Top\n## Sub\n###### Deep\n#tag\n```\n# code\n```\n~~~~\n## also code\n~~~~\n  ### Indented"
+        self.assertEqual(
+            takeout.demote_headings(text),
+            "### Top\n#### Sub\n###### Deep\n#tag\n```\n# code\n```\n~~~~\n## also code\n~~~~\n  ##### Indented",
+        )
+
+    def test_changed_files_from_tool_calls(self) -> None:
+        sess = takeout.Session("claude-code", "s", cwd="/work/p")
+        sess.events = [
+            takeout.Event("tool_call", json.dumps({"file_path": "/work/p/src/x.py"}), "Edit", call_id="a"),
+            takeout.Event("tool_call", json.dumps({"input": "*** Begin Patch\n*** Update File: lib/y.py\n*** Add File: z.md\n"}), "apply_patch", call_id="b"),
+            takeout.Event("tool_call", json.dumps({"file_path": "/elsewhere/w.txt"}), "Write", call_id="c"),
+            takeout.Event("tool_call", json.dumps({"file_path": "/work/p/bad.py"}), "Edit", call_id="d"),
+            takeout.Event("tool_result", "error", "Edit", call_id="d", is_error=True),
+            takeout.Event("tool_call", json.dumps({"path": "/work/p/read-only.py"}), "Read", call_id="e"),
+        ]
+        self.assertEqual(takeout.collect_changed_files(sess), ["src/x.py", "lib/y.py", "z.md", "/elsewhere/w.txt"])
 
     def test_fence_survives_backticks(self) -> None:
         block = takeout.fence("```js\ncode\n```")

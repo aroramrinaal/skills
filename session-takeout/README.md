@@ -10,7 +10,7 @@ Ask your agent to *"export this chat"* (or *"export my chat called …"*) and yo
     ├── SUMMARY.md                     # Written by the agent: goal, steps, decisions, files, open items
     ├── conversation-only.md           # Just your messages and the agent's replies
     ├── transcript-with-tool-logs.md   # Everything: thinking, tool calls, tool results
-    ├── metadata.json                  # Agent, id, folder, dates, counts, models, redaction counts
+    ├── metadata.json                  # Agent, id, folder, dates, counts, links, changed files, cost, redaction counts
     └── raw/                           # Verbatim copy of the agent's own session files
 ```
 
@@ -33,7 +33,7 @@ Every env var above was checked against the agent's own code or by running the a
 2. **Find the chat**, in this order: the agent's own session-id env var → a random marker the agent wrote into its own log → the newest chat for the current folder. The method used is recorded in `metadata.json` as `detection`.
 3. **Render** with [`scripts/takeout.py`](skills/session-takeout/scripts/takeout.py), a single standard-library Python file (3.10+). It reads agent storage read-only and snapshots live SQLite databases (db + WAL + SHM) to a temp copy before opening them.
 4. **Redact** API keys, tokens, JWTs, private keys, URL credentials, and `*_TOKEN=`/`*_SECRET=`-style assignments in the Markdown and metadata. This is on by default; `raw/` stays verbatim.
-5. **Summarise.** The agent writes `SUMMARY.md` itself: for the current chat the whole conversation is already in its context, so no extra API call is needed.
+5. **Summarise.** The agent writes `SUMMARY.md` itself: for the current chat the whole conversation is already in its context, so no extra API call is needed. The export prints `for_summary` (a ready header line with local dates, the links the chat used, changed files, commits, and cost where the agent records it), so the agent reads nothing back from the export folder. It pipes the summary to `takeout.py summary`, which writes it with the same redaction, even where the agent's file tools can't write outside its workspace.
 
 ## Use the script directly
 
@@ -44,6 +44,7 @@ python3 $S list --limit 10                          # recent chats across all ag
 python3 $S export                                   # export the current chat
 python3 $S export --agent codex --session <id>      # a specific chat
 python3 $S export --title "pricing page" --dest ~/Documents/exports
+python3 $S summary --folder "<export folder>" < summary.md   # write SUMMARY.md (redacted)
 ```
 
 Flags: `--no-redact`, `--no-raw`, `--max-tool-chars N` (default 8000, `0` = unlimited), `--marker <token>` (fallback detection).

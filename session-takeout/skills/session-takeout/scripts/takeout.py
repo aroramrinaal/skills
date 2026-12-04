@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """session-takeout: export a coding-agent chat to readable Markdown plus a raw copy.
 
-Supports Claude Code, Codex, OpenCode, Antigravity, and Pi. Standard library only
+Supports Claude Code, Codex, OpenCode, Antigravity, Pi, and mca. Standard library only
 (Python 3.10+). Reads agent storage read-only: SQLite stores are snapshotted into a
 temp directory (database + WAL + SHM) before they are opened.
 
@@ -9,7 +9,11 @@ Subcommands:
   detect   Which agent is running and which chat is the current one (JSON).
   list     Recent chats for one or all agents.
   marker   Print a fresh random marker for the marker fallback.
-  export   Write conversation-only.md, transcript-with-tool-logs.md, metadata.json, raw/.
+  export   Write conversation-only.md, transcript-with-tool-logs.md, metadata.json, raw/,
+           and print the facts SUMMARY.md needs (`for_summary`).
+  summary  Write SUMMARY.md into an export folder from stdin, with the same redaction.
+
+Exit codes: 0 success, 2 a clear error (message on stderr), 3 an unreadable SQLite store.
 """
 
 from __future__ import annotations
@@ -21,6 +25,7 @@ import json
 import os
 import re
 import secrets
+import shlex
 import shutil
 import sqlite3
 import subprocess
@@ -30,7 +35,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterator
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 AGENTS = ("claude-code", "codex", "opencode", "antigravity", "pi", "mca")
 DISPLAY = {
     "claude-code": "Claude Code",
@@ -69,7 +74,9 @@ class TakeoutError(Exception):
 
 @dataclass
 class Event:
-    kind: str  # user | assistant | thinking | tool_call | tool_result | system | compaction | error
+    # user | assistant | thinking | tool_call | tool_result | system | compaction | error
+    # | note (one line, both files) | event (one line, transcript only)
+    kind: str
     text: str = ""
     name: str = ""
     ts: str = ""
@@ -100,6 +107,11 @@ class Session:
     raw_dirs: list[Path] = field(default_factory=list)
     raw_generated: dict[str, str] = field(default_factory=dict)  # name -> content
     extra: dict[str, Any] = field(default_factory=dict)
+    # Facts for SUMMARY.md that only the agent's own records hold (filled by adapters that have them).
+    links: list[tuple[str, str]] = field(default_factory=list)  # (url, how it came up)
+    changed_files: list[str] = field(default_factory=list)
+    commits: list[dict] = field(default_factory=list)
+    usage: dict[str, Any] = field(default_factory=dict)
 
 
 # --------------------------------------------------------------------------- helpers
@@ -1236,32 +1248,74 @@ class Mca(Adapter):
             )
         return as_text(value)
 
+    PERMISSION_DECISIONS = {"once": "allowed once", "session": "allowed for the session", "deny": "denied"}
+    PR_VIEWS = {"pr", "reviews", "checks", "diff"}
+
     def load(self, session_id: str) -> Session:
         path = self._path(session_id)
         entry = self._index().get(path.stem, {})
         sess = Session(self.agent, path.stem, title=entry.get("title") or "", cwd=entry.get("cwd") or "", updated=mtime_iso(path))
         sess.raw_files.append(path)
         names: dict[str, str] = {}
+        remote = ""
+        mode = ""
+        head = ""  # the commit the current task began on
+        moves: list[tuple[str, str]] = []
+        changed: dict[str, None] = {}
+        costs: dict[str, tuple[float, str]] = {}  # responseId (or line) -> (cost, currency); late_cost replaces
+        tokens = {"prompt": 0, "completion": 0, "cached": 0, "reasoning": 0}
+        requests = 0
+
+        def add_cost(key: str, item: dict) -> None:
+            if isinstance(item.get("cost"), (int, float)):
+                costs[key] = (float(item["cost"]), str(item.get("currency") or "USD"))
+
+        def add_usage(item: dict) -> None:
+            usage = item.get("usage") or {}
+            for name in tokens:
+                value = usage.get(f"{name}Tokens")
+                tokens[name] += value if isinstance(value, int) else 0
+
         for record in read_jsonl(path):
             kind = record.get("type")
             ts = to_iso(record.get("t"))
+            line_key = f"line:{record.get('seq')}"
             if kind == "session":
                 sess.cwd = record.get("cwd") or sess.cwd
                 sess.created = ts
                 git = record.get("git") or {}
-                if isinstance(git, dict) and git.get("branch"):
-                    sess.extra["git_branch"] = git["branch"]
+                if isinstance(git, dict):
+                    if git.get("branch"):
+                        sess.extra["git_branch"] = git["branch"]
+                    remote = str(git.get("remote") or "")
                 if record.get("mca"):
                     sess.extra["agent_version"] = record["mca"]
+                mode = str(record.get("mode") or "")
             elif kind == "prompt" and (record.get("text") or "").strip():
+                new_mode = str(record.get("mode") or "")
+                if new_mode and mode and new_mode != mode:
+                    sess.events.append(Event("note", f"Switched to {new_mode.capitalize()} mode.", ts=ts))
+                mode = new_mode or mode
+                if new_mode:
+                    sess.extra.setdefault("modes", [])
+                    if new_mode not in sess.extra["modes"]:
+                        sess.extra["modes"].append(new_mode)
+                head = str(record.get("head") or head)
                 sess.events.append(Event("user", record["text"], ts=ts))
+            elif kind == "instructions":
+                self._instructions(sess, record, ts)
             elif kind == "request":
+                requests += 1
+                add_usage(record)
+                add_cost(str(record.get("responseId") or line_key), record)
                 msg = record.get("message") or {}
                 model = f"{record.get('provider', '')}/{record.get('model', '')}".strip("/")
                 if model:
                     sess.extra.setdefault("models", [])
                     if model not in sess.extra["models"]:
                         sess.extra["models"].append(model)
+                if (record.get("notice") or "").strip():
+                    sess.events.append(Event("note", record["notice"].strip(), ts=ts))
                 if (msg.get("reasoning") or "").strip():
                     sess.events.append(Event("thinking", msg["reasoning"], ts=ts))
                 if isinstance(msg.get("content"), str) and msg["content"].strip():
@@ -1270,6 +1324,7 @@ class Mca(Adapter):
                     fn = call.get("function") or {}
                     names[call.get("id", "")] = fn.get("name", "")
                     sess.events.append(Event("tool_call", pretty_json_string(fn.get("arguments")), fn.get("name", ""), ts, call.get("id", "")))
+                    self._github_link(sess, fn, remote)
                 if record.get("partial"):
                     sess.events.append(Event("error", f"Reply cut off ({record.get('finishReason', 'interrupted')})", ts=ts))
             elif kind == "message":
@@ -1282,13 +1337,127 @@ class Mca(Adapter):
                     if ev.kind == "tool_result" and ev.call_id == record.get("callId"):
                         ev.is_error = True
                         break
+            elif kind == "permission":
+                decision = str(record.get("decision") or "")
+                said = self.PERMISSION_DECISIONS.get(decision, f"approved ({decision})" if decision else "answered")
+                sess.events.append(Event("event", f"Permission: {record.get('tool', 'tool')} `{record.get('resource', '')}` — {said}", ts=ts))
+            elif kind == "compaction":
+                for i, item in enumerate(record.get("requests") or []):
+                    add_usage(item)
+                    add_cost(str(item.get("responseId") or f"{line_key}:{i}"), item)
+                    requests += 1
+                if record.get("error"):
+                    continue
+                if record.get("stage") == "summary":
+                    text = self._blob_text((record.get("message") or {}).get("content"))
+                    sess.events.append(Event("compaction", text or "Earlier messages were summarized.", ts=ts))
+                else:
+                    count = len(record.get("masked") or [])
+                    sess.events.append(Event("event", f"Context: {count} older tool output(s) cleared to save space.", ts=ts))
+            elif kind == "late_cost" and record.get("responseId"):
+                prior = costs.get(str(record["responseId"]))
+                add_cost(str(record["responseId"]), {**record, "currency": prior[1] if prior else "USD"})
+            elif kind == "model":
+                model = record.get("model") or {}
+                name = (model.get("alias") or model.get("id")) if isinstance(model, dict) else model
+                label = "/".join(str(part) for part in (record.get("provider"), name) if part)
+                sess.events.append(Event("event", f"Model changed to {label}", ts=ts))
+            elif kind == "effort" and record.get("effort"):
+                sess.events.append(Event("event", f"Effort changed to {record['effort']}", ts=ts))
+            elif kind == "images_omitted":
+                sess.events.append(Event("event", f"{record.get('count', 'Some')} older image(s) left out of the request", ts=ts))
             elif kind == "title" and record.get("title"):
                 sess.title = record["title"]
-            elif kind == "task_end" and record.get("status") in ("canceled", "error"):
-                sess.events.append(Event("system", f"Task ended: {record['status']} {record.get('message', '')}".strip(), ts=ts))
+                add_cost(line_key, record)
+            elif kind == "task_end":
+                status = record.get("status")
+                if status in ("canceled", "error"):
+                    sess.events.append(Event("system", f"Task ended: {status} {record.get('error') or record.get('message') or ''}".strip(), ts=ts))
+                if record.get("kept") and record.get("reason"):
+                    sess.events.append(Event("note", f"Task stopped ({record['reason']}); its work so far was kept.", ts=ts))
+                files = self._patch_files(record.get("patch")) + [str(p) for p in record.get("untracked") or []]
+                if files:
+                    shown = ", ".join(f"`{f}`" for f in files[:8]) + (f" and {len(files) - 8} more" if len(files) > 8 else "")
+                    sess.events.append(Event("event", f"This task changed {len(files)} file(s): {shown}", ts=ts))
+                    changed.update(dict.fromkeys(files))
+                after = str(record.get("head") or "")
+                if head and after and after != head:
+                    moves.append((head, after))
+                head = after or head
+
+        sess.changed_files = list(changed)
+        sess.commits = [self._commits(sess.cwd, before, after) for before, after in moves]
+        if requests:
+            totals: dict[str, float] = {}
+            for cost, currency in costs.values():
+                totals[currency] = totals.get(currency, 0.0) + cost
+            sess.usage = {
+                "requests": requests,
+                "tokens": tokens,
+                "cost": {currency: round(total, 4) for currency, total in totals.items()},
+                "cost_note": "as mca recorded it (provider-reported or mca's estimate), including title and compaction requests",
+            }
         if not sess.title:
             sess.title = prompt_title(next((e.text for e in sess.events if e.kind == "user"), ""))
         return sess
+
+    @staticmethod
+    def _instructions(sess: Session, record: dict, ts: str) -> None:
+        """Skills the person started (`/skill`, `$name`, `--skill`) and instruction files that joined
+        the context. A skill the model loaded itself already shows as its `skill` tool call."""
+        trigger = str(record.get("trigger") or "")
+        for item in record.get("files") or []:
+            path = str(item.get("path") or "")
+            if not path:
+                continue
+            if Path(path).name == "SKILL.md":
+                if trigger == "user":
+                    sess.events.append(Event("note", f"Skill loaded by the user: {Path(path).parent.name}", ts=ts))
+            elif item.get("skipped"):
+                sess.events.append(Event("event", f"Instructions skipped: `{path}` ({item['skipped']})", ts=ts))
+            else:
+                sess.events.append(Event("event", f"Instructions loaded: `{path}`", ts=ts))
+
+    def _github_link(self, sess: Session, fn: dict, remote: str) -> None:
+        """mca's GitHub tools name a pull request or issue by number; turn that into its URL."""
+        if not str(fn.get("name", "")).startswith("github"):
+            return
+        try:
+            args = json.loads(fn.get("arguments") or "{}")
+        except (ValueError, TypeError):
+            return
+        number = args.get("number") if isinstance(args, dict) else None
+        if not isinstance(number, int) or isinstance(number, bool):
+            return
+        repo = str(args.get("repository") or "").strip("/")
+        if repo.count("/") == 1:
+            repo = f"github.com/{repo}"
+        elif not repo and remote.startswith("github.com/"):
+            repo = remote
+        if repo.count("/") != 2:
+            return
+        section = "issues" if args.get("view") == "issue" else "pull"
+        sess.links.append((f"https://{repo}/{section}/{number}", str(fn.get("name"))))
+
+    def _patch_files(self, ref: Any) -> list[str]:
+        if not (isinstance(ref, dict) and ref.get("blob")):
+            return []
+        text = self._blob_text(ref)
+        return list(dict.fromkeys(re.findall(r"^diff --git a/.+? b/(.+)$", text, re.M)))
+
+    @staticmethod
+    def _commits(cwd: str, before: str, after: str) -> dict:
+        """The commits a task added (`git log before..after` in the chat's folder, read-only), when Git can say."""
+        move: dict[str, Any] = {"from": before, "to": after}
+        if cwd and Path(cwd).is_dir():
+            with contextlib.suppress(OSError, subprocess.SubprocessError):
+                proc = subprocess.run(
+                    ["git", "-C", cwd, "log", "--format=%h %s", "-n", "20", f"{before}..{after}"],
+                    capture_output=True, text=True, check=False, timeout=5,
+                )
+                if proc.returncode == 0:
+                    move["commits"] = [line for line in proc.stdout.splitlines() if line.strip()]
+        return move
 
     def find_marker(self, token: str) -> str | None:
         needle = token.encode()
@@ -1508,6 +1677,17 @@ def redact(text: str, counts: dict[str, int]) -> str:
     return text
 
 
+def redact_strings(value: Any, counts: dict[str, int]) -> Any:
+    """`redact` every string inside a JSON-like value."""
+    if isinstance(value, str):
+        return redact(value, counts)
+    if isinstance(value, list):
+        return [redact_strings(v, counts) for v in value]
+    if isinstance(value, dict):
+        return {k: redact_strings(v, counts) for k, v in value.items()}
+    return value
+
+
 # --------------------------------------------------------------------------- rendering
 
 
@@ -1540,19 +1720,49 @@ def role_heading(kind: str, ts: str) -> str:
     return f"## {label}" + (f" · {when}" if when else "")
 
 
+FENCE_OPEN_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+ATX_HEADING_RE = re.compile(r"^( {0,3})(#{1,6})(?=[ \t]|$)")
+
+
+def demote_headings(text: str, by: int = 2) -> str:
+    """Push Markdown headings inside a message down `by` levels (capped at ######), leaving code
+    blocks alone, so a reply's own `## Plan` sits below the file's `## User` / `## Assistant` turns."""
+    out: list[str] = []
+    fence_char, fence_len = "", 0
+    for line in text.split("\n"):
+        opener = FENCE_OPEN_RE.match(line)
+        if fence_char:
+            stripped = line.strip()
+            if stripped and set(stripped) == {fence_char} and len(stripped) >= fence_len:
+                fence_char = ""
+        elif opener:
+            fence_char, fence_len = opener.group(1)[0], len(opener.group(1))
+        else:
+            heading = ATX_HEADING_RE.match(line)
+            if heading:
+                level = min(6, len(heading.group(2)) + by)
+                line = heading.group(1) + "#" * level + line[heading.end():]
+        out.append(line)
+    return "\n".join(out)
+
+
+def body(ev: Event) -> str:
+    return demote_headings(ev.text.strip())
+
+
 def render_conversation(sess: Session) -> str:
     out = [f"# {sess.title or 'Untitled chat'}", "", header_block(sess), "", "---", ""]
     last_kind = None
     for ev in sess.events:
-        if ev.kind not in ("user", "assistant", "compaction"):
+        if ev.kind not in ("user", "assistant", "compaction", "note"):
             continue
-        if ev.kind == "compaction":
-            out += ["> *Earlier context was compacted here.*", ""]
+        if ev.kind in ("compaction", "note"):
+            out += ["> *Earlier context was compacted here.*" if ev.kind == "compaction" else f"> **Note:** {ev.text.strip()}", ""]
             last_kind = None
             continue
         if ev.kind != last_kind:
             out += [role_heading(ev.kind, ev.ts), ""]
-        out += [ev.text.strip(), ""]
+        out += [body(ev), ""]
         last_kind = ev.kind
     return "\n".join(out).rstrip() + "\n"
 
@@ -1564,9 +1774,13 @@ def render_transcript(sess: Session, max_tool_chars: int) -> str:
         if ev.kind in ("user", "assistant"):
             if ev.kind != last_kind:
                 out += [role_heading(ev.kind, ev.ts), ""]
-            out += [ev.text.strip(), ""]
+            out += [body(ev), ""]
+        elif ev.kind == "note":
+            out += [f"> **Note:** {ev.text.strip()}", ""]
+        elif ev.kind == "event":
+            out += [f"> {ev.text.strip()}", ""]
         elif ev.kind == "thinking":
-            out += ["<details><summary>Thinking</summary>", "", ev.text.strip(), "", "</details>", ""]
+            out += ["<details><summary>Thinking</summary>", "", body(ev), "", "</details>", ""]
         elif ev.kind == "tool_call":
             out += [f"**Tool call:** `{ev.name or 'tool'}`", "", fence(clip(ev.text, max_tool_chars)), ""]
         elif ev.kind == "tool_result":
@@ -1575,11 +1789,100 @@ def render_transcript(sess: Session, max_tool_chars: int) -> str:
         elif ev.kind == "system":
             out += ["<details><summary>System message</summary>", "", fence(clip(ev.text, max_tool_chars)), "", "</details>", ""]
         elif ev.kind == "compaction":
-            out += ["<details><summary>Context compacted</summary>", "", ev.text.strip(), "", "</details>", ""]
+            out += ["<details><summary>Context compacted</summary>", "", body(ev), "", "</details>", ""]
         elif ev.kind == "error":
             out += [f"> **Error:** {first_line(ev.text, 400)}", ""]
         last_kind = ev.kind if ev.kind in ("user", "assistant") else None
     return "\n".join(out).rstrip() + "\n"
+
+
+# --------------------------------------------------------------------------- summary facts
+
+URL_RE = re.compile(r"https?://[^\s<>\"'`)\]}|\\]+")
+LINK_LIMIT = 60
+FILE_LIMIT = 200
+# Tools that create or change files, by lowercase name across agents, and where they keep the path.
+WRITE_TOOLS = {
+    "edit", "write", "multiedit", "notebookedit", "apply_patch", "patch", "create_file", "edit_file", "write_file",
+    "replace", "str_replace_editor", "str_replace_based_edit_tool",
+}
+PATH_KEYS = ("file_path", "filePath", "path", "notebook_path", "target_file")
+PATCH_FILE_RE = re.compile(r"^\*\*\* (?:Add|Update|Delete) File: (.+?)\s*$", re.M)
+
+
+def collect_links(sess: Session) -> list[dict[str, str]]:
+    """URLs the chat used or named: fetched pages and other tool arguments, links in prompts and
+    replies, and links the adapter derived (such as a pull request read through a GitHub tool)."""
+    seen: dict[str, str] = {}
+
+    def add(url: str, via: str) -> None:
+        url = url.rstrip(".,;:!?*_'\"")
+        if len(url) > 10 and url not in seen and len(seen) < LINK_LIMIT:
+            seen[url] = via
+
+    for ev in sess.events:
+        if ev.kind == "tool_call":
+            for url in URL_RE.findall(ev.text):
+                add(url, ev.name or "tool")
+        elif ev.kind in ("user", "assistant"):
+            for url in URL_RE.findall(ev.text):
+                add(url, ev.kind)
+    for url, via in sess.links:
+        add(url, via)
+    return [{"url": url, "via": via} for url, via in seen.items()]
+
+
+def _relative(path: str, cwd: str) -> str:
+    if cwd and os.path.isabs(path):
+        with contextlib.suppress(ValueError):
+            rel = os.path.relpath(path, cwd)
+            if not rel.startswith(".."):
+                return rel
+    return path
+
+
+def collect_changed_files(sess: Session) -> list[str]:
+    """Files the chat created or changed: the agent's own record first (mca's per-task git patches),
+    then every successful file-writing tool call, relative to the chat's folder when inside it."""
+    failed = {ev.call_id for ev in sess.events if ev.kind == "tool_result" and ev.is_error and ev.call_id}
+    found: dict[str, None] = dict.fromkeys(sess.changed_files)
+    for ev in sess.events:
+        if ev.kind != "tool_call" or (ev.name or "").lower() not in WRITE_TOOLS or (ev.call_id and ev.call_id in failed):
+            continue
+        try:
+            args = json.loads(ev.text)
+        except ValueError:
+            args = ev.text
+        texts = [v for v in args.values() if isinstance(v, str)] if isinstance(args, dict) else [str(args)]
+        if isinstance(args, dict):
+            for key in PATH_KEYS:
+                if isinstance(args.get(key), str) and args[key].strip():
+                    found[args[key].strip()] = None
+                    break
+        for text in texts:
+            for path in PATCH_FILE_RE.findall(text):
+                found[path.strip()] = None
+    return [_relative(p, sess.cwd) for p in found][:FILE_LIMIT]
+
+
+def summary_facts(sess: Session) -> dict[str, Any]:
+    """Everything SUMMARY.md needs that is not in the agent's memory of the chat, so writing it
+    for the current chat needs no reads of the export folder."""
+    start, last = local_display(sess.created), local_display(sess.updated)
+    dates = f"{start} → {last}" if start and last and start != last else (start or last)
+    parts = [f"**Agent:** {DISPLAY[sess.agent]}", f"**Session:** `{sess.id}`"]
+    if sess.cwd:
+        parts.append(f"**Folder:** `{sess.cwd}`")
+    if dates:
+        parts.append(f"**Dates:** {dates}")
+    return {
+        "header": " · ".join(parts),
+        "dates_local": {"start": start, "last_activity": last},
+        "links": collect_links(sess),
+        "changed_files": collect_changed_files(sess),
+        "commits": sess.commits,
+        "usage": sess.usage,
+    }
 
 
 # --------------------------------------------------------------------------- export
@@ -1652,6 +1955,13 @@ def write_export(sess: Session, dest: Path, *, do_redact: bool, include_raw: boo
             raw_written.append(name)
 
     summary_path = folder / "SUMMARY.md"
+    facts = summary_facts(sess)
+    if do_redact:
+        facts = redact_strings(facts, {})  # anything here is also in the transcript, which counts it
+    previous_summary = None
+    with contextlib.suppress(OSError, ValueError, AttributeError):
+        previous_summary = json.loads((folder / "metadata.json").read_text(encoding="utf-8")).get("summary")
+    script = str(Path(__file__).resolve())
     meta = {
         "takeout_version": VERSION,
         "exported_at": to_iso(dt.datetime.now().timestamp()),
@@ -1670,10 +1980,17 @@ def write_export(sess: Session, dest: Path, *, do_redact: bool, include_raw: boo
             "compactions": sum(e.kind == "compaction" for e in sess.events),
         },
         "redaction": {"enabled": do_redact, "counts": counts, "applies_to": "markdown files only; raw/ is a verbatim copy"},
+        "dates_local": facts["dates_local"],
+        "links": facts["links"],
+        "changed_files": facts["changed_files"],
+        "commits": facts["commits"],
+        "usage": facts["usage"],
         "raw": raw_written,
         "sources": [str(p) for p in sess.raw_files] + [str(d) for d in sess.raw_dirs],
         "extra": sess.extra,
     }
+    if previous_summary:
+        meta["summary"] = previous_summary  # kept from `takeout.py summary` across re-exports
     meta_text = json.dumps(meta, indent=2, ensure_ascii=False)
     if do_redact:
         meta_text = redact(meta_text, {})
@@ -1689,6 +2006,11 @@ def write_export(sess: Session, dest: Path, *, do_redact: bool, include_raw: boo
         },
         "summary_exists": summary_path.is_file(),
         **{k: meta[k] for k in ("agent", "session_id", "title", "cwd", "detection", "counts", "redaction")},
+        "for_summary": facts,
+        "summary_command": shlex.join(["python3", script, "summary", "--folder", str(folder)]),
+        "refresh_command": shlex.join(
+            ["python3", script, "export", "--agent", sess.agent, "--session", sess.id, "--dest", str(folder.parent)]
+        ),
     }
 
 
@@ -1772,6 +2094,37 @@ def cmd_export(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_summary(args: argparse.Namespace) -> int:
+    folder = Path(os.path.expanduser(args.folder)).resolve()
+    meta_path = folder / "metadata.json"
+    try:
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        meta = None
+    if not isinstance(meta, dict) or "takeout_version" not in meta:
+        raise TakeoutError(f"{folder} is not a session-takeout export folder. Pass the `folder` that `export` printed.")
+    if sys.stdin is None or sys.stdin.isatty():
+        raise TakeoutError("Pipe the summary Markdown in on stdin, e.g. `… summary --folder <folder> <<'EOF'` … `EOF`.")
+    text = sys.stdin.read()
+    if not text.strip():
+        raise TakeoutError("The summary on stdin is empty; nothing was written.")
+    counts: dict[str, int] = {}
+    if not args.no_redact:
+        text = redact(text, counts)
+    path = folder / "SUMMARY.md"
+    replaced = path.is_file()
+    tmp = folder / ".SUMMARY.md.tmp"
+    tmp.write_text(text.rstrip() + "\n", encoding="utf-8")
+    os.replace(tmp, path)
+    meta["summary"] = {
+        "written_at": to_iso(dt.datetime.now().timestamp()),
+        "redaction": {"enabled": not args.no_redact, "counts": counts},
+    }
+    meta_path.write_text(json.dumps(meta, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    print(json.dumps({"summary": str(path), "replaced": replaced, "bytes": path.stat().st_size, **meta["summary"]}, indent=2))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="takeout.py", description="Export a coding-agent chat to readable files.")
     parser.add_argument("--version", action="version", version=f"session-takeout {VERSION}")
@@ -1806,6 +2159,16 @@ def build_parser() -> argparse.ArgumentParser:
     p_export.add_argument("--no-raw", action="store_true", help="Skip the raw/ copy of the original files.")
     p_export.add_argument("--max-tool-chars", type=int, default=8000, help="Clip each tool call/result (0 = no limit).")
     p_export.set_defaults(func=cmd_export)
+
+    p_summary = sub.add_parser(
+        "summary",
+        help="Write SUMMARY.md into an export folder from stdin (secrets redacted).",
+        description="Read SUMMARY.md's Markdown from stdin and write it into an export folder, redacting secrets "
+        "the same way as the export. Works where an agent's file tools cannot write outside its workspace.",
+    )
+    p_summary.add_argument("--folder", required=True, help="The export folder (`folder` in export's output).")
+    p_summary.add_argument("--no-redact", action="store_true", help="Keep secrets in SUMMARY.md.")
+    p_summary.set_defaults(func=cmd_summary)
     return parser
 
 
