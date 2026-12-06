@@ -5,11 +5,12 @@ from __future__ import annotations
 import json
 import os
 import signal
+import time
 import subprocess
 import sys
 from pathlib import Path
 
-from .constants import ACTIVE, RELAY_SCRIPT, STOP_SIGNALS
+from .constants import ACTIVE, READ_ONLY_MODES, RELAY_SCRIPT, STOP_SIGNALS
 from .errors import Fail, Interrupted
 from .util import now
 from .discovery import mca_bin, require_info
@@ -18,6 +19,16 @@ from .gitops import fingerprint, git_root
 from .processes import process_identity, process_table, same_process, stop_group
 from .records import finish, load, require_run, save, state_lock
 from .results import observe, read_result
+
+
+def wait_for(records, seconds):
+    """Refresh records until none is active or `seconds` pass. Returns the refreshed records."""
+    deadline = time.monotonic() + max(seconds or 0, 0)
+    while True:
+        records = [refresh(record) for record in records]
+        if all(r["status"] not in ACTIVE or r["status"] == "orphaned" for r in records) or time.monotonic() >= deadline:
+            return records
+        time.sleep(2)
 
 
 def refresh(record):
@@ -77,7 +88,7 @@ def execute(record):
         record["mca"]["version"] = info.get("version")
         argv = [binary, *mca_args(record, info, files)]
         Path(files["run_dir"], "command.json").write_text(json.dumps(argv, indent=2))
-        if record["mode"] == "review":
+        if record["mode"] in READ_ONLY_MODES:
             root = git_root(record["cwd"])
             try:
                 before = fingerprint(root) if root else None

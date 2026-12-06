@@ -102,7 +102,7 @@ def _relative(path, cwd):
     return path
 
 
-def compare_citations(findings, reads, cwd, dropped=0):
+def compare_citations(findings, reads, cwd, dropped=0, writes=()):
     """One entry per finding that cites a file and line: was that line among the lines read?
 
     grep output also shows lines, so an unread citation is a reason to look, not proof of a
@@ -112,13 +112,16 @@ def compare_citations(findings, reads, cwd, dropped=0):
     for read in reads or []:
         ranges.setdefault(_relative(read.get("path"), cwd), []).extend(
             r for r in read.get("lines") or [] if isinstance(r, list) and len(r) == 2)
+    written = {_relative(w.get("path"), cwd) for w in writes or [] if isinstance(w, dict)}
     results = []
     for finding in findings or []:
         path, line = finding.get("file"), finding.get("line")
         if not path or type(line) is not int:
             continue
         spans = ranges.get(_relative(path, cwd))
-        if spans is None:
+        if _relative(path, cwd) in written and not any(start <= line <= end for start, end in spans or []):
+            seen = "written"  # mca made or edited the file, so it knows its contents without reading them
+        elif spans is None:
             seen = "unknown" if dropped else "file_not_read"
         elif any(start <= line <= end for start, end in spans):
             seen = "read"
@@ -134,7 +137,8 @@ def compare(claimed, activity, cwd):
     commands = [c for c in activity.get("commands") or [] if isinstance(c, dict)]
     reads = [r for r in activity.get("reads") or [] if isinstance(r, dict)]
     checks = compare_checks((claimed or {}).get("checks"), commands, dropped.get("commands") or 0)
-    citations = compare_citations((claimed or {}).get("findings"), reads, cwd, dropped.get("reads") or 0)
+    citations = compare_citations((claimed or {}).get("findings"), reads, cwd, dropped.get("reads") or 0,
+                                  activity.get("writes") or [])
     counts = {
         "commands_run": len(commands),
         "commands_failed": sum(1 for c in commands if _outcome(c) != PASSED),

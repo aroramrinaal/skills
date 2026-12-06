@@ -83,6 +83,31 @@ def has_feature(info, name):
     return name in set(((info.get("headless") or {}).get("features")) or [])
 
 
+def shorthand(info, provider_id, model):
+    """A loose model name (`deepseek`, `glm`, `kimi`) -> (provider, alias), or None.
+
+    Used only when the name is neither an alias nor a known id. A provider's id picks its default
+    model; otherwise the first alias containing the name wins, checking the default provider first
+    and then providers in config order, and preferring each provider's own default model.
+    """
+    table = providers(info)
+    word = model.lower()
+    if not provider_id and word in table:
+        return word, table[word].get("default_model")
+    default = info.get("default_provider")
+    order = [provider_id] if provider_id else [default, *[p for p in table if p != default]]
+    for pid in order:
+        provider = table.get(pid)
+        if not provider or (not provider_id and provider.get("has_key") is False):
+            continue
+        catalog = models_of(provider)
+        hits = [alias for alias, entry in catalog.items()
+                if word in alias.lower() or word in str(entry.get("id") or "").lower()]
+        if hits:
+            return pid, provider.get("default_model") if provider.get("default_model") in hits else hits[0]
+    return None
+
+
 def resolve_model(info, provider_id, model):
     """What a --provider/--model pair names, as far as the deployment config knows it.
 
@@ -91,6 +116,7 @@ def resolve_model(info, provider_id, model):
     only its effort can't be checked against the model's own levels.
     """
     table = providers(info)
+    explicit_provider = provider_id
     if provider_id and provider_id not in table:
         raise Fail(f"--provider {provider_id!r} isn't configured; configured providers: "
                    f"{', '.join(sorted(table)) or 'none'}")
@@ -109,6 +135,14 @@ def resolve_model(info, provider_id, model):
         found = next((name for name, item in catalog.items() if item.get("id") == alias), None)
         if found:
             alias, entry = found, catalog[found]
+    loose = None
+    if entry is None and model and "/" not in model:
+        loose = shorthand(info, explicit_provider, model)
+        if loose:
+            provider_id, alias = loose
+            provider = table[provider_id]
+            catalog = models_of(provider)
+            entry = catalog.get(alias)
     return {
         "provider": provider_id, "alias": alias if entry is not None else None,
         "id": (entry or {}).get("id") or alias, "known": entry is not None,
@@ -116,6 +150,7 @@ def resolve_model(info, provider_id, model):
         "default_effort": (entry or provider).get("default_effort"),
         "has_key": provider.get("has_key"), "api_key_env": provider.get("api_key_env"),
         "currency": provider.get("currency"), "vision": (entry or {}).get("vision"),
+        "shorthand": model if loose else None,
     }
 
 

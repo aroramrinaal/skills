@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 import subprocess
 
-from .constants import VERDICTS
+from .constants import MODES, VERDICTS
 from .errors import Fail
 from .util import emit
 from .execution import cmd_exec
@@ -31,7 +31,9 @@ def build_parser():
     models.add_argument("--config", help="mca deployment config")
 
     run = sub.add_parser("run", help="start a review or implement run")
-    run.add_argument("--mode", choices=("review", "implement"))
+    run.add_argument("--mode", choices=MODES,
+                     help="scout: read-only exploration or research (default); review: read-only bug hunt; "
+                          "implement: edits in a worktree (default when --worktree is given)")
     run.add_argument("--brief", required=True, help="path to the brief, or - to read it from stdin")
     run.add_argument("--cwd", help="folder to work in (default: the current folder)")
     run.add_argument("--worktree", metavar="NAME", help="implement: create a git worktree on branch crew/NAME")
@@ -76,10 +78,14 @@ def build_parser():
     run.add_argument("--fork", action="store_true",
                      help="with --resume: continue a copy of the session (needed to change --provider or --model)")
     run.add_argument("--background", action="store_true", help="return at once and poll with `status RUN --wait SECONDS`")
+    run.add_argument("--wait", type=int, default=None, metavar="SECONDS",
+                     help="run in the background and wait up to SECONDS for it here; poll with `status` if it isn't done")
+    run.add_argument("--full", action="store_true", help="print the whole run record instead of the short view")
 
-    status = sub.add_parser("status", help="print a run record")
-    status.add_argument("run", help="run id or mca session id")
-    status.add_argument("--wait", type=int, default=0, metavar="SECONDS", help="wait up to SECONDS for the run to finish")
+    status = sub.add_parser("status", help="print one or more runs (short view; --full for the record)")
+    status.add_argument("runs", nargs="+", metavar="RUN", help="run ids or mca session ids")
+    status.add_argument("--wait", type=int, default=0, metavar="SECONDS", help="wait up to SECONDS for all of them to finish")
+    status.add_argument("--full", action="store_true", help="print whole run records")
 
     listing = sub.add_parser("list", help="list recent runs, newest first")
     listing.add_argument("--limit", type=int, default=20)
@@ -92,9 +98,11 @@ def build_parser():
     verify.add_argument("--check", action="append", default=[], metavar="RESULT=COMMAND",
                         help="a check the calling agent ran, e.g. 'passed=npm test' (repeatable)")
     verify.add_argument("--note", help="one line on what was confirmed or what's wrong")
+    verify.add_argument("--full", action="store_true", help="print the whole run record")
 
     cancel = sub.add_parser("cancel", help="stop a running run")
     cancel.add_argument("run", help="run id or mca session id")
+    cancel.add_argument("--full", action="store_true", help="print the whole run record")
 
     worker = sub.add_parser("_worker")  # internal: runs a --background run
     worker.add_argument("run_id")

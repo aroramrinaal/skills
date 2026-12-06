@@ -1,6 +1,6 @@
 {
   "name": "mca-crew",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Hands bounded review, investigation, or git-worktree implementation tasks to a local Minimal Coding Agent (mca) headless session on any configured provider and model, then verifies the result.",
   "icon": "./skills/mca-crew/assets/icon-large.png",
   "author": {

@@ -6,7 +6,7 @@ import json
 import math
 from pathlib import Path
 
-from .constants import BUDGET_STOPS
+from .constants import BUDGET_STOPS, READ_ONLY_MODES
 from .errors import Fail
 from .report import validate_report
 from .gitops import fingerprint, git, git_status
@@ -127,7 +127,7 @@ def observe(record, root, before):
     """Record what git shows, independent of what mca reports."""
     observed = record["observed"]
     try:
-        if record["mode"] == "review" and root and before:
+        if record["mode"] in READ_ONLY_MODES and root and before:
             after = fingerprint(root)
             paths = set(before["paths"]) | set(after["paths"])
             changed = {p for p in paths if

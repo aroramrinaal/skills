@@ -8,7 +8,7 @@ import re
 from pathlib import Path
 
 from .constants import (
-    ACTIVE, COMPACT_RE, DEFAULT_REQUEST, DURATION_RE, EFFORT_RE, MODEL_RE, PROVIDER_RE, SES_ID_RE,
+    ACTIVE, COMPACT_RE, DEFAULT_REQUEST, READ_ONLY_MODES, DURATION_RE, EFFORT_RE, MODEL_RE, PROVIDER_RE, SES_ID_RE,
 )
 from .errors import Fail
 from .policy import normalize_rule
@@ -40,9 +40,9 @@ def resolve_resume(args, previous):
         return previous["mode"], Path(previous["cwd"]), previous["worktree"], resume_from
     if not SES_ID_RE.fullmatch(args.resume):
         raise Fail(f"no run or session found for {args.resume!r}")
-    if args.mode != "review":
-        raise Fail("to resume a session the relay didn't start, pass --mode review and the --cwd it ran in")
-    return "review", resolve_dir(args.cwd), None, {"run_id": None, "session_id": args.resume}
+    if args.mode not in READ_ONLY_MODES:
+        raise Fail("to resume a session the relay didn't start, pass --mode review (or scout) and the --cwd it ran in")
+    return args.mode, resolve_dir(args.cwd), None, {"run_id": None, "session_id": args.resume}
 
 
 def parse_duration(value):
@@ -152,6 +152,10 @@ def check_against_info(request, info, previous, fork, resume_from):
         target = resolve_model(info, provider, model) if (provider or model) else None
     else:
         target = resolve_model(info, request["provider"], request["model"])
+        if target["shorthand"]:
+            # Record what actually runs, so resume, `list` and the report name the real model.
+            request["provider"], request["model"] = target["provider"], target["alias"]
+            notes.append(f"--model {target['shorthand']!r} resolved to {target['provider']}/{target['alias']}.")
     if target:
         if target["has_key"] is False:
             ready = [pid for pid, p in providers(info).items() if p.get("has_key")]

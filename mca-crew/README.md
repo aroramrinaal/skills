@@ -8,6 +8,10 @@ The calling agent writes the brief and picks a model, often a much cheaper one t
 
 Ask your agent:
 
+You write plain words; the calling agent turns them into a relay call. Put a model name after the skill name if you want one:
+
+- *"/mca-crew deepseek where would we touch to add rate limiting? Use a subagent to explore so you don't read everything."*
+- *"$mca-crew glm research how other CLIs store OAuth tokens, then tell me what fits us."*
 - *"Use $mca-crew to have mca review my uncommitted changes with a flash model."*
 - *"Ask mca on DeepSeek why `test_login` is flaky. Don't change anything."*
 - *"Have mca implement the retry fix in a worktree, sandboxed, then check its work."*
@@ -56,12 +60,20 @@ Start a new chat in your agent afterwards so it picks up the skill.
 
 [`scripts/relay.py`](skills/mca-crew/scripts/relay.py) runs `mca run --output-format json --bare` with the brief on stdin and a JSON schema for the final report. It first checks the request against `mca info --json`: the provider exists and has a key, the effort is one the model offers, the sandbox is available. Bad requests fail before any model call.
 
-| | review | implement |
-|---|---|---|
-| mca mode | Plan (read-only) | Build |
-| Tools | read, grep, git_status, bash | also write, edit |
-| Bash | read-only git, `ls`, `pwd`, plus your `--allow` patterns; write redirections blocked | the same, plus your `--allow` patterns |
-| Folder | the repo | a new worktree on branch `crew/<name>` |
+| | scout (default) | review | implement |
+|---|---|---|---|
+| For | exploring, locating, researching (`--web`) | bugs, audits, second opinions | a focused change |
+| mca mode | Plan (read-only) | Plan (read-only) | Build |
+| Tools | read, grep, git_status, bash | the same | also write, edit |
+| Bash | read-only git, `ls`, `pwd`, plus your `--allow` patterns; write redirections blocked | the same | the same, plus your `--allow` patterns |
+| Folder | the repo | the repo | a new worktree on branch `crew/<name>` |
+
+The calling agent is usually the expensive model, so the relay keeps its side cheap:
+
+- **Loose model names.** `--model deepseek`, `glm` or `kimi` resolve to a configured model.
+- **One call.** `run --wait` starts the run and waits for it.
+- **A short JSON view.** It holds the report, cost and anything to worry about, about a tenth the size of the full record.
+- **Several runs at once.** `status A B --wait` waits for all of them.
 
 Every run:
 
@@ -99,6 +111,7 @@ mca-crew/
 │   ├── test_hosts.py                 # Host detection, environment hygiene, nesting limit
 │   ├── test_cli_options.py           # Checks against mca info, flag translation
 │   ├── test_evidence.py              # Claimed checks and citations vs mca's activity ledger
+│   ├── test_fast_path.py             # Loose model names, scout default, run --wait, the short view
 │   ├── test_skill_package.py         # Links, icons, modular layout, running from a copied install
 │   └── test_live_cli.py              # Opt-in smoke tests against the real mca
 └── skills/mca-crew/
@@ -107,6 +120,7 @@ mca-crew/
     ├── assets/
     ├── references/hosts.md           # Per-agent sandbox, time limit and install notes
     ├── references/task-contract.md   # Brief template, the report, the run record
+    ├── references/options.md         # Every run option
     └── scripts/
         ├── relay.py                  # Entry point
         └── mca_crew_lib/             # One module per concern; see __init__.py for the map
@@ -116,6 +130,7 @@ mca-crew/
             ├── request.py            # Inheritance and validation
             ├── results.py            # mca's result -> record; git observation
             ├── evidence.py           # The report vs mca's activity ledger
+            ├── digest.py             # The short view commands print
             └── ...
 ```
 

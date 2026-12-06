@@ -18,6 +18,10 @@ HEADLESS_SCHEMA = 1
 REQUIRED_FEATURES = ("bare", "bash-allow", "bash-deny", "include-patch", "json", "json-schema",
                      "keep-incomplete", "plan-bash", "scrub-env", "session-id", "title")
 
+# Modes that run read-only in mca's Plan mode, in the caller's folder, under the read-only tripwire.
+READ_ONLY_MODES = ("scout", "review")
+MODES = (*READ_ONLY_MODES, "implement")
+
 VERDICTS = ("confirmed", "partial", "rejected")
 ACTIVE = ("queued", "running", "stopping", "orphaned")
 STOP_SIGNALS = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)

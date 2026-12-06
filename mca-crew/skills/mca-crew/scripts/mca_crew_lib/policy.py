@@ -50,6 +50,11 @@ MCA_VARIABLES_DROPPED = ("MCA_SESSION_ID", "MCA_SESSION_FILE", "MCA_NO_SESSION",
 COMMAND_PREFIX_RE = re.compile(r"[A-Za-z0-9_./-]+(?:\s|$)")
 
 
+# Interpreters and shells that run arbitrary code when allowed with nothing but a wildcard after them.
+OPEN_ENDED = frozenset({"sh", "bash", "zsh", "fish", "dash", "python", "python3", "node", "deno", "bun", "ruby",
+                        "perl", "php", "env", "xargs", "eval", "exec", "sudo", "npx", "uv", "uvx", "pipx"})
+
+
 def normalize_rule(rule, flag):
     """A bash glob for --bash-allow/--bash-deny. `Bash(pytest *)` is accepted as `pytest *`."""
     text = rule.strip()
@@ -63,4 +68,10 @@ def normalize_rule(rule, flag):
     # Require a literal command prefix: no wildcard-only or wildcard-first patterns.
     if not COMMAND_PREFIX_RE.match(text):
         raise Fail(f"{flag} {rule!r} needs a literal command prefix, e.g. \"pytest *\"")
+    # `python3 *` or `bash *` would let the worker run anything; an allow names the check itself.
+    head, _, rest = text.partition(" ")
+    if flag == "--allow" and head.rsplit("/", 1)[-1] in OPEN_ENDED and rest.strip(" *") == "":
+        raise Fail(f"--allow {rule!r} would let mca run any code; allow the check itself, "
+                   f"e.g. \"{head} -m pytest *\" or \"{head} -m unittest *\"" if head.startswith("python")
+                   else f"--allow {rule!r} would let mca run any code; allow the check itself, e.g. \"npm test *\"")
     return text

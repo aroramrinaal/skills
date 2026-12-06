@@ -12,12 +12,17 @@ def now():
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
+def _without_baseline(payload):
+    # The read-only baseline hashes every file in the repo; it stays in run.json, out of the
+    # agent's context, where a large repository would turn every status poll into pages of hashes.
+    if isinstance(payload, dict):
+        return {key: value for key, value in payload.items() if key != "baseline"}
+    return payload
+
+
 def emit(payload, code=0):
-    if isinstance(payload, dict) and "baseline" in payload:
-        # The read-only baseline hashes every file in the repo; it stays in run.json, out of the
-        # agent's context, where a large repository would turn every status poll into pages of hashes.
-        payload = {key: value for key, value in payload.items() if key != "baseline"}
-    print(json.dumps(payload, indent=2))
+    payload = [_without_baseline(p) for p in payload] if isinstance(payload, list) else _without_baseline(payload)
+    print(json.dumps(payload, indent=1, ensure_ascii=False))
     return code
 
 

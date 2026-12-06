@@ -2,15 +2,15 @@
 
 How to run the relay from each agent. Read your agent's section before the first run. Every agent needs the same three things: run relay commands outside its sandbox, keep each command within its shell tool's time limit, and know where the skill is installed.
 
-| Host | Install folder (global) | Per-command limit | Start with | Then poll with |
+| Host | Install folder (global) | Per-command limit | Start and wait with | If still running |
 |---|---|---|---|---|
-| Claude Code | `~/.claude/skills/mca-crew` or the plugin | 2 min by default, up to 10 min | `run --background` | `status <run_id> --wait 90` |
-| Codex | `~/.agents/skills/mca-crew` | 10 s unless you raise `timeout_ms` | `run --background` | `status <run_id> --wait 240` and `timeout_ms: 300000` |
-| Antigravity | `~/.gemini/config/skills/mca-crew` | 10 s, then the command continues asynchronously | `run --background` | `status <run_id> --wait 60`, then `command_status` |
-| mca | `~/.agents/skills/mca-crew` | 60 s, then the process group is killed | `run --background` | `status <run_id> --wait 45` |
-| Anything else | see below | check your shell tool | `run --background` | `status <run_id> --wait 50` |
+| Claude Code | `~/.claude/skills/mca-crew` or the plugin | 2 min by default, up to 10 min | `run --wait 540` with Bash `timeout: 600000` | `status <run_id> --wait 540` |
+| Codex | `~/.agents/skills/mca-crew` | 10 s unless you raise `timeout_ms` | `run --wait 240` with `timeout_ms: 300000` | `status <run_id> --wait 240` |
+| Antigravity | `~/.gemini/config/skills/mca-crew` | 10 s, then the command continues asynchronously | `run --wait 60`, then `command_status` | `status <run_id> --wait 60` |
+| mca | `~/.agents/skills/mca-crew` | 60 s, then the process group is killed | `run --wait 45` | `status <run_id> --wait 45` |
+| Anything else | see below | check your shell tool | `run --wait 50` | `status <run_id> --wait 50` |
 
-The background worker detaches into its own process group and session, so it keeps running when a shell tool kills or abandons the command that started it. `status --wait` returns as soon as the run finishes, so a long wait costs nothing when the run is fast.
+`run --wait` runs mca in a background worker that detaches into its own process group and session, so it keeps running when a shell tool kills or abandons the command that started it. The wait returns as soon as the run finishes, so a long wait costs nothing when the run is fast.
 
 Every host needs the provider's API key (for example `OPENROUTER_API_KEY`) in the environment its shell commands get; `preflight` lists which keys are missing. mca never receives the host's own control variables (`CLAUDECODE`, `CLAUDE_CODE_*`, `ANTIGRAVITY_CSRF_TOKEN`, `ANTIGRAVITY_LS_ADDRESS`) or an outer mca's session variables.
 
@@ -20,7 +20,7 @@ Covers the CLI, the desktop app and IDE extensions.
 
 - **Install.** As a plugin (`/plugin install mca-crew@aroramrinaal-skills`) or linked into `~/.claude/skills/` by the repository's `install.sh`. A project can also keep it in `.claude/skills/`.
 - **Sandbox.** If Bash sandboxing is on, run relay commands with the sandbox disabled for that call (`dangerouslyDisableSandbox: true`), because mca needs the network and its config. The user may be asked to approve each one; an allow rule for `python3 <skill-dir>/scripts/relay.py *` stops the prompts. Don't add rules yourself.
-- **Time.** The Bash tool stops a command after 120 s unless you pass a larger `timeout` (up to 600000 ms). Start runs with `--background` and poll with `--wait 90`.
+- **Time.** The Bash tool stops a command after 120 s unless you pass a larger `timeout` (up to 600000 ms). Pass `timeout: 600000` and use `run --wait 540`.
 - **Worktrees.** Implementation worktrees live in `~/.mca-crew/worktrees/`, outside the project. Reading or testing there may need an extra permission.
 - **Chat id.** `CLAUDE_CODE_SESSION_ID`. `list --current` shows this session's runs.
 
@@ -42,7 +42,7 @@ Covers the Antigravity desktop app and the Antigravity CLI.
 - **Sandbox.** The terminal sandbox has no network and can't write to `~/.mca-crew`. Set `BypassSandbox` on each `run_command` that runs the relay, and run the relay command by itself. Under the Default permission preset the user approves each unsandboxed command; they can choose "always allow" for commands that start with `python3 <skill-dir>/scripts/relay.py`. Don't add rules yourself.
 - **Brief.** Write the brief to a file with your file tool and pass `--brief <path>` instead of a heredoc.
 - **Worktrees.** Inspecting `~/.mca-crew/worktrees/` with `git -C <worktree> diff` and rerunning checks there also needs `BypassSandbox`.
-- **Time.** `run_command` waits at most 10 s (`WaitMsBeforeAsync`); collect longer commands with `command_status`. Start runs with `--background`, then `status <run_id> --wait 60`.
+- **Time.** `run_command` waits at most 10 s (`WaitMsBeforeAsync`); collect longer commands with `command_status`. Use `run --wait 60`, then `status <run_id> --wait 60`.
 - **Chat id.** `ANTIGRAVITY_CONVERSATION_ID`.
 
 ## mca (minimal-coding-agent)
@@ -51,7 +51,7 @@ Covers the Antigravity desktop app and the Antigravity CLI.
 - **Install.** mca finds skills in `~/.agents/skills/`, `~/.claude/skills/`, `~/.codex/skills/`, the Antigravity and OpenCode skill folders, a repository's `.agents/skills/` and `.claude/skills/`, and `MCA_SKILLS_DIR`. The `skill` tool returns the skill's `base_dir`: that is `<skill-dir>`.
 - **Mode.** The relay needs `bash`, so run it in Build mode. Ask the user to switch if needed.
 - **Sandbox.** If your own session runs with `--sandbox`, relay commands can't reach the network; ask the user to run without it.
-- **Time.** `bash` kills a command's process group after 60 s. Always start runs with `--background` and keep `--wait` at 45 or less.
+- **Time.** `bash` kills a command's process group after 60 s. Keep every `--wait` at 45 or less.
 - **Chat id.** `MCA_SESSION_ID`, set while mca records the session. The relay never passes it to the worker.
 
 ## Other Agent Skills hosts
@@ -60,7 +60,7 @@ Gemini CLI, OpenCode, Cursor, Pi and similar agents work the same way:
 
 - Install the skill where the agent looks for global skills (for example `~/.gemini/skills/` for Gemini CLI or `~/.config/opencode/skills/` for OpenCode), or in the project's `.agents/skills/`.
 - If the agent runs shell commands in a sandbox, request unsandboxed execution for relay commands only. If it can't grant network and home-folder access, stop and tell the user.
-- If you don't know your shell tool's time limit, start with `--background` and poll with `--wait 50`.
+- If you don't know your shell tool's time limit, use `run --wait 50` and poll with `status --wait 50`.
 - OpenCode sets `OPENCODE_SESSION_ID`, Pi `PI_SESSION_ID` and Cursor `CURSOR_SESSION_ID`, so `list --current` works there.
 
 ## Your own agent harness

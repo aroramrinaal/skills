@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from .constants import READ_ONLY_MODES
 from .util import depth_state
 from .policy import (
     BASIC_ALLOW, BUILT_IN_DENY, GIT_READ_ALLOW, HOST_CONTROL_PREFIXES, HOST_CONTROL_VARIABLES,
@@ -34,7 +35,7 @@ def auto_max_duration(timeout_s):
 def mca_args(record, info, files):
     """The `mca run` argv for a run. The brief goes in on stdin (`-`)."""
     mode, request = record["mode"], record["request"]
-    plan = mode == "review"
+    plan = mode in READ_ONLY_MODES
     tools = list(REVIEW_TOOLS if plan else IMPLEMENT_TOOLS)
     if request["web"]:
         tools += WEB_TOOLS

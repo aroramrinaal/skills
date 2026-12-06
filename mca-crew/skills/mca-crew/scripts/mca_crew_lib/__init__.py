@@ -18,6 +18,7 @@ Module map (each imports only the ones above it in its own column of concerns):
   results     mca's `result` object -> record; git observation
   execution   the gated launch of mca and recovery of lost workers
   request     request inheritance and validation against `mca info`
+  digest      the short view commands print (the full record stays in run.json)
   preflight   `preflight`, `models`
   run         `run`
   commands    `status`, `list`, `verify`, `cancel`, background worker

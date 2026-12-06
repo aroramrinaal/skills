@@ -13,7 +13,8 @@ from .util import emit, now
 from .hosts import detect_host
 from .processes import same_process
 from .records import all_records, assert_available, load, require_run, save, state_lock
-from .execution import execute, refresh
+from .execution import execute, refresh, wait_for
+from .digest import show
 
 
 def cmd_worker(args):
@@ -22,13 +23,8 @@ def cmd_worker(args):
 
 
 def cmd_status(args):
-    record = require_run(args.run)
-    deadline = time.monotonic() + max(args.wait, 0)
-    while True:
-        record = refresh(record)
-        if record["status"] not in ACTIVE or time.monotonic() >= deadline:
-            return emit(record)
-        time.sleep(2)
+    records = wait_for([require_run(run) for run in args.runs], args.wait)
+    return show(records if len(records) > 1 else records[0], args)
 
 
 def cmd_list(args):
@@ -76,13 +72,13 @@ def cmd_verify(args):
         assert_available(record["mode"], Path(record["cwd"]), record["mca"]["session_id"])
         record["verification"] = {"verdict": args.verdict, "checks": checks, "notes": args.note, "at": now()}
         save(record)
-    return emit(record)
+    return show(record, args)
 
 
 def cmd_cancel(args):
     record = refresh(require_run(args.run))
     if record["status"] not in ACTIVE:
-        return emit(record)
+        return show(record, args)
     if same_process(record.get("worker")):
         try:
             os.kill(record["worker"]["pid"], signal.SIGTERM)
@@ -94,4 +90,4 @@ def cmd_cancel(args):
         if record["status"] not in ACTIVE or record["status"] == "orphaned":
             break
         time.sleep(1)
-    return emit(record, 1 if record["status"] in ACTIVE else 0)
+    return show(record, args, 1 if record["status"] in ACTIVE else 0)

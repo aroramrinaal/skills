@@ -10,7 +10,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-from .constants import RECORD_SCHEMA, RELAY_SCRIPT, SKILL_DIR
+from .constants import READ_ONLY_MODES, RECORD_SCHEMA, RELAY_SCRIPT, SKILL_DIR
 from .errors import Fail
 from .util import depth_state, emit, now, runs_dir
 from .report import REPORT_SCHEMA
@@ -21,7 +21,8 @@ from .command import auto_max_duration
 from .gitops import create_worktree, git_root
 from .processes import process_identity
 from .records import assert_available, find_run, save, state_lock
-from .execution import execute
+from .execution import execute, wait_for
+from .digest import show
 from .request import check_against_info, effective_request, resolve_dir, resolve_resume
 
 
@@ -47,12 +48,11 @@ def cmd_run(args):
         if args.cwd and resolve_dir(args.cwd) != cwd:
             raise Fail("--cwd differs from the recorded session directory")
     else:
-        if not args.mode:
-            raise Fail("--mode is required: review or implement")
-        mode, worktree, resume_from = args.mode, None, None
+        mode = args.mode or ("implement" if args.worktree else "scout")
+        worktree, resume_from = None, None
         if mode == "implement" and not args.worktree:
             raise Fail("implement runs need --worktree NAME")
-        if mode == "review" and (args.worktree or args.base):
+        if mode in READ_ONLY_MODES and (args.worktree or args.base):
             raise Fail("--worktree and --base only apply to implement runs")
         cwd = resolve_dir(args.cwd)
         # Some hosts run commands from the skill's own folder; never delegate work on it by accident.
@@ -75,7 +75,8 @@ def cmd_run(args):
     if not binary:
         raise Fail("mca not found. Install Minimal Coding Agent, or set MCA_CREW_BIN.", 127, "mca_unavailable")
     info = require_info(binary, request["config"])
-    request.update(resume_from=resume_from, fork=args.fork, background=args.background)
+    background = args.background or args.wait is not None
+    request.update(resume_from=resume_from, fork=args.fork, background=background)
     target, notes = check_against_info(request, info, previous, args.fork, resume_from)
     if images and target and target["vision"] is False:
         raise Fail(f"{target['provider']}/{target['alias']} doesn't take images; pick a model with vision "
@@ -85,7 +86,7 @@ def cmd_run(args):
     # Also reserve review access against an active implementation in that checkout.
     # Independent new worktrees do not conflict with work in the source checkout.
     with state_lock():
-        if args.resume or mode == "review":
+        if args.resume or mode in READ_ONLY_MODES:
             assert_available(mode, cwd, (resume_from or {}).get("session_id"))
         if mode == "implement" and not args.resume:
             worktree, created_notes = create_worktree(cwd, args.worktree, args.base or "HEAD")
@@ -129,7 +130,7 @@ def cmd_run(args):
                       "patch": None},
         }
         save(record)
-        if args.background:
+        if background:
             try:
                 with open(run_dir / "worker.log", "ab") as log:
                     worker = subprocess.Popen(
@@ -141,6 +142,10 @@ def cmd_run(args):
             except OSError as exc:
                 record.update(status="error", error=f"could not start worker: {exc}", finished_at=now())
                 save(record)
-            return emit(record, 1 if record["status"] == "error" else 0)
+            if record["status"] == "error" or not args.wait:
+                return show(record, args, 1 if record["status"] == "error" else 0)
+    if background:
+        [record] = wait_for([record], args.wait)
+        return show(record, args, 0 if record["status"] in ("completed", "queued", "running") else 1)
     record = execute(record)
-    return emit(record, {"completed": 0, "mca_unavailable": 127}.get(record["status"], 1))
+    return show(record, args, {"completed": 0, "mca_unavailable": 127}.get(record["status"], 1))

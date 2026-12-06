@@ -71,6 +71,11 @@ class CitationTests(unittest.TestCase):
         self.assertEqual(seen, ["read", "line_not_read", "file_not_read"])
         self.assertEqual(compare_citations(findings[2:3], [], "/repo", dropped=2)[0]["seen"], "unknown")
 
+    def test_a_file_mca_wrote_counts_as_seen(self):
+        findings = [{"severity": "info", "title": "new", "detail": "", "file": "test_calc.py", "line": 1}]
+        [entry] = compare_citations(findings, [], "/repo", writes=[{"path": "/repo/test_calc.py"}])
+        self.assertEqual(entry["seen"], "written")
+
     def test_absolute_ledger_paths_inside_the_workspace_match(self):
         reads = [{"path": "/repo/src/a.py", "lines": [[1, 20]]}]
         findings = [{"severity": "high", "title": "a", "detail": "", "file": "src/a.py", "line": 5}]

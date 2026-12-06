@@ -40,8 +40,9 @@ class RelayHarness(unittest.TestCase):
         shim.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{FAKE_MCA}" "$@"\n')
         shim.chmod(0o755)
         self.log = self.tmp / "mca-calls.jsonl"
+        # Most tests inspect the whole record; test_fast_path.py covers the short default view.
         self.env = dict(os.environ, MCA_CREW_HOME=str(self.tmp / "crew"), MCA_CREW_BIN=str(shim),
-                        FAKE_MCA_LOG=str(self.log))
+                        FAKE_MCA_LOG=str(self.log), MCA_CREW_OUTPUT="full")
         for name in list(self.env):
             if name in AMBIENT or name.startswith("CLAUDE_CODE_") or name.startswith("FAKE_MCA_") and name != "FAKE_MCA_LOG":
                 self.env.pop(name)
