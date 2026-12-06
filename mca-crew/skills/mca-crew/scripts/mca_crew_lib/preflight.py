@@ -10,7 +10,7 @@ import tempfile
 
 from .errors import Fail
 from .util import crew_home, depth_state, emit
-from .discovery import info_problems, mca_bin, mca_info, models_of, new_session_id, providers
+from .discovery import has_feature, info_problems, mca_bin, mca_info, models_of, new_session_id, providers
 from .processes import process_identity
 
 
@@ -76,6 +76,9 @@ def cmd_preflight(args):
     elif default_id in table and not table[default_id].get("has_key"):
         report["notes"].append(f"The default provider {default_id!r} is missing {table[default_id].get('api_key_env')}; "
                                f"pass --provider {report['ready_providers'][0]} on runs.")
+    if not has_feature(info, "activity"):
+        report["notes"].append("This mca has no activity ledger (--include-activity), so the relay can't check "
+                               "the report's claimed checks against what really ran. Update mca for that.")
     if not report["sandbox_backend"]:
         report["notes"].append("No OS sandbox backend (sandbox-exec or bwrap) was found, so --sandbox is unavailable.")
     if not report["git"]:

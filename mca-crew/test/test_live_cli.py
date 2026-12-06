@@ -55,6 +55,9 @@ class LiveCliTests(RelayHarness):
         self.assertTrue(any(d.get("rule") == "git commit *" for d in record["mca"]["permission_denials"])
                         or any(c["status"] == "denied" for c in record["claimed"]["checks"]), record["mca"])
         self.assertTrue(any(f.get("file") == "calc.py" for f in record["claimed"]["findings"]))
+        if record["evidence"]:  # an mca with the activity ledger
+            self.assertGreater(record["evidence"]["counts"]["files_read"], 0)
+            self.assertEqual(record["evidence"]["counts"]["contradicted"], 0, record["evidence"])
 
     def test_implementation_resume_and_verify_in_a_sandboxed_worktree(self):
         sandbox = ["--sandbox"] if self.relay("preflight")[1]["sandbox_backend"] else []

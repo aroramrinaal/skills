@@ -71,6 +71,8 @@ Every run:
 - **Stops cleanly:** with `--keep-incomplete`, stopped work stays in the session. A `--max-duration` is derived from the timeout, so a slow run still ends with a report.
 - **`--sandbox`:** adds the OS sandbox for bash: no network, writes only in the workspace, credential folders hidden.
 
+When mca has an activity ledger (`mca info` lists `activity`), every run passes `--include-activity`. mca then reports the bash commands that ran, with exit codes, and the lines each file was read at. The relay checks the report against that in `evidence`: a check claimed as passed that failed or never ran, and a finding citing a line mca never read, are flagged in the record and its `notes`. The run's status and mca's claim stay as reported.
+
 mca keeps a session's provider, model and effort on resume. The relay enforces that up front: changing any of them needs `--fork`. Cancellation sends SIGTERM first, so mca saves and unlocks the session, then stops the whole process group. `status` reconciles crashed workers; if a stop can't be confirmed, the run stays `orphaned` and keeps its reservation.
 
 ### Where things are kept
@@ -96,6 +98,7 @@ mca-crew/
 │   ├── test_regressions.py           # Permissions, tripwire, process ownership, crash recovery
 │   ├── test_hosts.py                 # Host detection, environment hygiene, nesting limit
 │   ├── test_cli_options.py           # Checks against mca info, flag translation
+│   ├── test_evidence.py              # Claimed checks and citations vs mca's activity ledger
 │   ├── test_skill_package.py         # Links, icons, modular layout, running from a copied install
 │   └── test_live_cli.py              # Opt-in smoke tests against the real mca
 └── skills/mca-crew/
@@ -112,6 +115,7 @@ mca-crew/
             ├── discovery.py          # `mca info --json`
             ├── request.py            # Inheritance and validation
             ├── results.py            # mca's result -> record; git observation
+            ├── evidence.py           # The report vs mca's activity ledger
             └── ...
 ```
 

@@ -73,6 +73,7 @@ The relay passes a JSON schema with `--json-schema`, so mca's final answer is a 
 | `claimed` | mca's report (above), or `null` if it didn't return a valid one |
 | `report_error` | Why the report is missing or invalid |
 | `observed` | What the relay saw in git: `changed_files`, `commits` added, and for review runs `read_only_violation`, `head_before`/`head_after`, `coverage_complete`. `mca_changes` is mca's own record of the diff (`files_changed`, `untracked`, `patch_bytes`, `patch_truncated`) |
+| `evidence` | The report checked against mca's activity ledger (`--include-activity`, used whenever `mca info` lists `activity`; null otherwise). `checks`: per claimed `passed`/`failed` check, the `observed` outcome of its last run (`passed`, `failed`, `timed_out`, `error`, `not_run`, `unknown`), `exit_code`, `runs`, `ran_as` (when matched loosely) and `verdict` (`consistent`, `contradicted`, `never_ran`, `unknown`). `citations`: per finding with `file` and `line`, `seen` (`read`, `line_not_read`, `file_not_read`, `unknown`). `counts`: commands run and failed, files read, searches, files written, web calls, contradicted, never_ran, unread_citations. `dropped`: ledger entries mca left out |
 | `verification` | Your verdict. It stays `pending` until `relay.py verify` records `confirmed`, `partial` or `rejected` with the checks you ran |
 | `notes`, `error` | Warnings (including a limit that ended the run), and the failure reason if there was one |
 | `files` | Paths of the brief, raw output, `patch` and the rest |
@@ -88,7 +89,9 @@ mca's report is evidence, not proof.
 
 - Compare `claimed.changed_files` with `observed.changed_files`. Any difference needs an explanation.
 - Read the whole diff: `git -C <worktree> diff <base>`, plus untracked files from `git -C <worktree> status`, or `files.patch`.
-- Rerun the acceptance checks yourself. A check mca marked `passed` doesn't count until you've run it.
+- Read `evidence` first. A `contradicted` or `never_ran` check is a false claim; say so in your report. `unknown` means the ledger dropped older entries.
+- Rerun the acceptance checks yourself. A check mca marked `passed` doesn't count until you've run it, even when `evidence` calls it `consistent`.
+- A finding whose citation is `line_not_read` or `file_not_read` may have come from grep output or may be made up: open the file before passing it on.
 - Check every review finding against the code before you pass it on.
 - Read `mca.permission_denials`. A denied command means a check didn't run.
 - `observed.read_only_violation: true` or a non-empty `observed.commits` breaks the contract, so report it. The read-only check only sees changes git can see, and it also catches edits the user makes while mca runs.

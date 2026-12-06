@@ -118,7 +118,7 @@ def cmd_run(args):
                 "result_error": None, "answer": None,
                 "data_dir": os.environ.get("MCA_CREW_DATA_DIR") or info.get("data_dir"),
             },
-            "claimed": None, "report_error": None,
+            "claimed": None, "report_error": None, "evidence": None,
             "observed": {"changed_files": [], "commits": [], "read_only_violation": None, "mca_changes": None},
             "verification": {"verdict": "pending", "checks": [], "notes": None, "at": None},
             "notes": notes, "error": None, "worker_pid": None, "worker": None,

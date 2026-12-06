@@ -14,6 +14,7 @@ Module map (each imports only the ones above it in its own column of concerns):
   gitops      git status, read-only fingerprint, implement worktrees
   processes   process identity and process-group stops
   records     run records on disk and the state lock
+  evidence    the report's checks and citations vs mca's activity ledger
   results     mca's `result` object -> record; git observation
   execution   the gated launch of mca and recovery of lost workers
   request     request inheritance and validation against `mca info`

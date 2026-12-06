@@ -4,6 +4,8 @@ FAKE_MCA_SCENARIO picks what `mca run` does: success (default), edit, tracked_ed
 budget_stop, provider_error, session_busy, structured_failed, fallback, inr_cost, garbage, sleep,
 term_result (sleeps, prints an interrupted result on SIGTERM), descendant, missing_report,
 invalid_report, invalid_nested_report.
+With --include-activity the result carries a ledger: FAKE_MCA_ACTIVITY (JSON) or one where the
+report's `pytest -q` check ran and passed and README.md line 1 was read.
 `info --json` follows FAKE_MCA_FEATURES (comma list), FAKE_MCA_NO_KEYS, FAKE_MCA_DEFAULT_NO_KEY,
 FAKE_MCA_NO_SANDBOX and FAKE_MCA_INFO_FAIL. Each run appends its argv, cwd, stdin and selected
 environment to the JSON-lines file named by FAKE_MCA_LOG.
@@ -18,7 +20,7 @@ import subprocess
 import sys
 import time
 
-FEATURES = ["bare", "bash-allow", "bash-deny", "claude-compat", "compact-at", "fallback-model",
+FEATURES = ["activity", "bare", "bash-allow", "bash-deny", "claude-compat", "compact-at", "fallback-model",
             "include-partial-messages", "include-patch", "json", "json-schema", "keep-incomplete",
             "plan-bash", "recover-length", "sandbox", "scrub-env", "session-id", "stream-json", "title"]
 LOGGED_ENV = ("ANTIGRAVITY_CSRF_TOKEN", "ANTIGRAVITY_LS_ADDRESS", "CLAUDECODE", "CLAUDE_CODE_SESSION_ID",
@@ -114,6 +116,11 @@ def main():
             "context": {"tokens": 100, "window": 1000, "percent": 10.0, "window_source": "catalog"},
             "mca_version": "0.1 fake", "structured_output": report,
         }
+        if "--include-activity" in argv:
+            payload["activity"] = json.loads(os.environ["FAKE_MCA_ACTIVITY"]) if os.environ.get("FAKE_MCA_ACTIVITY") else {
+                "commands": [{"command": "pytest -q", "exit_code": 0, "timed_out": False, "timeout_s": 60, "ok": True}],
+                "reads": [{"path": "README.md", "lines": [[1, 1]]}], "searches": [], "writes": [], "web": [],
+                "dropped": {"commands": 0, "reads": 0, "searches": 0, "writes": 0, "web": 0}}
         payload.update(extra)
         print(json.dumps(payload))
         return exit_code

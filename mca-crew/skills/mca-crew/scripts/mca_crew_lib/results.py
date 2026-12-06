@@ -10,6 +10,7 @@ from .constants import BUDGET_STOPS
 from .errors import Fail
 from .report import validate_report
 from .gitops import fingerprint, git, git_status
+from .evidence import compare
 
 
 def parse_result(stdout):
@@ -93,6 +94,13 @@ def read_result(record, stdout, stderr, status, error):
     report_error = validate_report(claimed) if claimed is not None else "no structured_output"
     record["report_error"] = report_error
     record["claimed"] = claimed if report_error is None else None
+    activity = result.get("activity")
+    if isinstance(activity, dict):
+        path = Path(record["files"]["run_dir"]) / "activity.json"
+        path.write_text(json.dumps(activity, indent=2))
+        record["files"]["activity"] = str(path)
+        record["evidence"], notes = compare(record["claimed"], activity, record["cwd"])
+        record["notes"].extend(notes)
 
     stop, exit_code = mca.get("stop_reason"), mca.get("exit_code")
     if status != "completed":

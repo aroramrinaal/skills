@@ -95,10 +95,12 @@ Every command prints JSON; the record is saved as `~/.mca-crew/runs/<run_id>/run
 - `claimed`: mca's report: `status`, `summary`, `findings`, `changed_files`, `checks`, `open_issues`.
 - `observed`: what the relay saw in git: `changed_files`, `commits`, `read_only_violation`; `mca_changes` is mca's own view of the diff.
 - `mca`: `session_id`, the `provider`, `model` and `effort` that ran, `stop_reason`, `permission_denials` (commands it tried and wasn't allowed), `cost` (`run`, `session` and `currency`), `fallback`, `upstreams`. A `stop_reason` of `max_turns`, `max_tool_calls`, `max_cost` or `max_duration` with `completed` means a limit cut the work short; `notes` says so.
-- `files.patch`: the diff mca reported, saved as `mca.patch`.
+- `evidence`: mca's own ledger of what ran and what was read, checked against the report. `evidence.checks` gives each claimed check a verdict: `consistent`, `contradicted` (the exit code says otherwise), `never_ran` or `unknown`. `evidence.citations` says whether each cited `file:line` was among the lines mca read (`read`, `line_not_read`, `file_not_read`). `notes` repeats any disagreement. It is null when the installed mca has no ledger.
+- `files.patch`: the diff mca reported, saved as `mca.patch`; `files.activity` the full ledger.
 
 ## 5. Verify, then record it
 
+- Start with `evidence`: a `contradicted` or `never_ran` check means the report is wrong about it, and an unread citation needs checking first. `consistent` is mca's record, not yours: still rerun what matters.
 - Review: check each finding against the code. Drop what you can't confirm.
 - Implement: read the full diff (`git -C <worktree> diff <base>` plus untracked files), compare `observed.changed_files` with `claimed.changed_files`, and rerun the acceptance checks in the worktree yourself.
 - Tell the user if `observed.read_only_violation` is true or `observed.commits` isn't empty. A null tripwire result means coverage is incomplete, so inspect independently.

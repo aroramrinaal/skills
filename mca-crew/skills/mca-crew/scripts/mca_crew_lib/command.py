@@ -64,6 +64,8 @@ def mca_args(record, info, files):
         args += ["--bash-timeout-max", str(request["bash_timeout_max_s"])]
     if has_feature(info, "recover-length"):
         args.append("--recover-length")
+    if has_feature(info, "activity"):
+        args.append("--include-activity")  # lets the relay check the report against what mca saw run
     if request["scrub_env"]:
         args.append("--scrub-env")
     if request["sandbox"]:
