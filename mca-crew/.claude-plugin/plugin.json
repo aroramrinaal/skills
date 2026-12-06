@@ -1,0 +1,20 @@
+{
+  "name": "mca-crew",
+  "version": "0.1.0",
+  "description": "Hands bounded review, investigation, or git-worktree implementation tasks to a local Minimal Coding Agent (mca) headless session on any configured provider and model, then verifies the result.",
+  "icon": "./skills/mca-crew/assets/icon-large.png",
+  "author": {
+    "name": "Mrinaal Arora",
+    "url": "https://github.com/aroramrinaal"
+  },
+  "license": "MIT",
+  "keywords": [
+    "mca",
+    "subagent",
+    "delegation",
+    "worktree",
+    "code-review",
+    "multi-model",
+    "openrouter"
+  ]
+}

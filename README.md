@@ -11,6 +11,7 @@ Every skill in this repository is packaged as a pure `agentskills.io` payload (`
 | `mockup-first` | Design & UI | Explores 2–3 visual UI mockup options staged *in situ* inside the real app before any code is edited, keeping the repo untouched until you pick one. | [README](mockup-first/README.md) · [SKILL.md](mockup-first/skills/mockup-first/SKILL.md) |
 | `session-takeout` | Agent Workflow | Exports the current (or any past) Claude Code, Codex, OpenCode, Antigravity, Pi, or mca chat into a folder with a readable conversation, full tool-log transcript, raw copy, and summary, redacting secrets by default. | [README](session-takeout/README.md) · [SKILL.md](session-takeout/skills/session-takeout/SKILL.md) |
 | `claude-crew` | Agent Workflow | Lets Codex, Antigravity, mca, or any other agent hand a bounded review or implementation task to a local Claude Code session (implementation in its own git worktree), then verify the result before reporting. Not for Claude Code itself. | [README](claude-crew/README.md) · [SKILL.md](claude-crew/skills/claude-crew/SKILL.md) |
+| `mca-crew` | Agent Workflow | Lets Claude Code, Codex, Antigravity, or any other agent hand a bounded review or implementation task to a local headless Minimal Coding Agent (`mca`) session on any configured provider and model (implementation in its own git worktree), then verify the result before reporting. | [README](mca-crew/README.md) · [SKILL.md](mca-crew/skills/mca-crew/SKILL.md) |
 
 ## Install
 
@@ -28,6 +29,7 @@ Or install a specific skill globally:
 npx skills add aroramrinaal/skills --skill mockup-first -g
 npx skills add aroramrinaal/skills --skill session-takeout -g
 npx skills add aroramrinaal/skills --skill claude-crew -g -a codex antigravity
+npx skills add aroramrinaal/skills --skill mca-crew -g
 ```
 
 Update installed skills later with `npx skills update`.
@@ -40,6 +42,7 @@ Add the marketplace once, then install only the packages you want (`claude-crew`
 /plugin marketplace add aroramrinaal/skills
 /plugin install mockup-first@aroramrinaal-skills
 /plugin install session-takeout@aroramrinaal-skills
+/plugin install mca-crew@aroramrinaal-skills
 ```
 
 Or from a shell:
@@ -48,6 +51,7 @@ Or from a shell:
 claude plugin marketplace add aroramrinaal/skills
 claude plugin install mockup-first@aroramrinaal-skills
 claude plugin install session-takeout@aroramrinaal-skills
+claude plugin install mca-crew@aroramrinaal-skills
 ```
 
 Update later with `/plugin marketplace update aroramrinaal-skills`.
@@ -89,6 +93,7 @@ skills/
 │   └── validate_monorepo.py        # Spec & manifest validator
 ├── session-takeout/                # Chat export skill package (same layout as below)
 ├── claude-crew/                    # Delegate-to-Claude-Code package (no .claude-plugin/: not a Claude Code plugin)
+├── mca-crew/                       # Delegate-to-mca package (also a Claude Code plugin)
 └── mockup-first/                   # Self-contained skill package
     ├── .claude-plugin/
     │   └── plugin.json
@@ -111,6 +116,7 @@ python3 scripts/validate_monorepo.py
 python3 -m unittest discover -s mockup-first/test -v
 python3 -m unittest discover -s session-takeout/test -v
 python3 -m unittest discover -s claude-crew/test -v
+python3 -m unittest discover -s mca-crew/test -v
 ```
 
 CI also cross-checks every skill with the official [Agent Skills reference validator](https://github.com/agentskills/agentskills/tree/main/skills-ref) (`skills-ref`, pinned and hash-locked in [`.github/requirements/skills-ref.txt`](.github/requirements/skills-ref.txt)). It needs Python 3.11+, and the PyPI release installs the command as `agentskills`:
@@ -121,6 +127,7 @@ python3 -m venv .venv-skills-ref
 .venv-skills-ref/bin/agentskills validate mockup-first/skills/mockup-first
 .venv-skills-ref/bin/agentskills validate session-takeout/skills/session-takeout
 .venv-skills-ref/bin/agentskills validate claude-crew/skills/claude-crew
+.venv-skills-ref/bin/agentskills validate mca-crew/skills/mca-crew
 ```
 
 With Claude Code installed, you can also validate the marketplace and plugin manifests directly:
@@ -129,6 +136,7 @@ With Claude Code installed, you can also validate the marketplace and plugin man
 claude plugin validate .
 claude plugin validate ./mockup-first
 claude plugin validate ./session-takeout
+claude plugin validate ./mca-crew
 ```
 
 ## Versioning & Caching
