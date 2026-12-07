@@ -4,7 +4,8 @@
   "paths": [
     "./mockup-first/skills",
     "./session-takeout/skills",
-    "./claude-crew/skills"
+    "./claude-crew/skills",
+    "./mca-crew/skills"
   ],
   "groupings": [
     {
@@ -19,7 +20,8 @@
       "description": "Tools for working with coding-agent sessions themselves: exporting, archiving, and handing off chats, and delegating work between agents.",
       "skills": [
         "session-takeout",
-        "claude-crew"
+        "claude-crew",
+        "mca-crew"
       ]
     }
   ]

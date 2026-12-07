@@ -15,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 
 REPO_PKG = Path(__file__).resolve().parent.parent
@@ -428,8 +429,12 @@ class ClaudeCodeTests(TakeoutTestCase):
     def test_folder_date_is_local_not_utc(self) -> None:
         # A chat last active at 18:32 UTC on Dec 4 is 00:02 on Dec 5 in India: the folder must carry
         # the local date, like the headers inside it, and a re-export in another zone renames it.
+        # A Claude Code chat's last activity is its file's mtime, so pin that to the same instant as
+        # the records: without it the export is dated "now" and the test only passes on the day it ran.
         source = claude_fixture(self.home, "s1", "Late chat")
         source.write_text(source.read_text(encoding="utf-8").replace("2026-11-30T10:00:", "2026-12-04T18:32:"), encoding="utf-8")
+        last_active = datetime(2026, 12, 4, 18, 32, 9, tzinfo=timezone.utc).timestamp()
+        os.utime(source, (last_active, last_active))
         ist = self.export("--agent", "claude-code", "--session", "s1", env={"TZ": "Asia/Kolkata"})
         self.assertTrue(ist["folder"].endswith("(2026-12-05)"), ist["folder"])
         self.assertIn("2026-12-05 00:02", ist["for_summary"]["header"])

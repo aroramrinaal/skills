@@ -1,0 +1,102 @@
+---
+name: mca-crew
+description: >-
+  Hands codebase exploration, web research, code review or a bounded implementation to a cheaper model
+  running in a local headless Minimal Coding Agent (mca) session, so the calling agent spends few tokens
+  of its own, then checks the result. Works with any provider and model in the user's mca config
+  (OpenRouter, DeepSeek, Fireworks and others); a loose name like "deepseek", "glm" or "kimi" is enough.
+  Reviews and scouting are read-only; implementation happens in a separate git worktree. Use when the
+  user invokes mca-crew, asks to delegate or offload work to mca, a subagent, a worker or a cheaper
+  model, wants a second opinion from another model family, or wants mca to explore, research, review or
+  implement while you check it. Do NOT use for work the user wants you to do directly, for small edits
+  faster to do yourself, or, when you are mca, unless the user explicitly asks you to delegate.
+license: MIT
+compatibility: For Claude Code, Codex, Antigravity, Gemini CLI, OpenCode, Cursor, Pi, mca, or any Agent Skills host with a shell tool, on macOS or Linux. Requires mca with headless schema 1 (mca info --json), a provider API key in the environment, Python 3.10+, git and ps. Relay commands need network and access to mca's config and sessions, which sandboxed hosts must grant.
+metadata:
+  author: aroramrinaal
+  version: "0.2.0"
+---
+
+# MCA Crew
+
+The point is to spend fewer of your own tokens. mca, a cheaper worker model, does the reading, searching and editing. You turn the user's request into one relay call, wait for it, then check only what you will act on. Don't explore the code yourself first to write a better brief: that's the worker's job.
+
+`<skill-dir>` is this file's directory; use its absolute path. Every mca call goes through `<skill-dir>/scripts/relay.py`. Don't build `mca run` commands yourself. If you are mca, use this skill only when the user explicitly asks you to delegate.
+
+## 1. Read the user's prompt as the request
+
+The user writes in plain words, not flags. Translate:
+
+- **Model.** A model or provider word, right after the skill name or anywhere in the prompt ("deepseek", "on glm", "use kimi"), goes to `--model` as written. The relay resolves loose names and tells you what ran. With no name, leave `--model` out.
+- **Delegated parts.** "Subagent", "worker", "scout", "have mca/the cheap model…" mark the parts to delegate. Do the rest yourself, using the worker's answer.
+- **Mode**, from the verb:
+
+| The user wants to… | Mode | Add |
+|---|---|---|
+| explore, find, locate, trace, map, understand, "where do we touch…" | `scout` (default, read-only) | |
+| research docs, libraries, the web | `scout` | `--web` |
+| review, audit, hunt bugs, get a second opinion | `review` (read-only) | |
+| fix, implement, add, refactor | `implement` | `--worktree <short-name>`, `--allow "<check> *"` |
+
+- **Several independent asks** become several runs started together.
+
+## 2. Run it: one command
+
+```bash
+python3 "<skill-dir>/scripts/relay.py" run --mode <mode> --cwd "<repo>" --model <word> --wait <secs> --brief - <<'EOF'
+<brief>
+EOF
+```
+
+`--wait` starts the run and waits for it in the same call. If it comes back still `running`, call `relay.py status <run_id> --wait <secs>`. For parallel runs, start each with `--background`, then `relay.py status <id1> <id2> --wait <secs>`.
+
+| Your agent | Run relay commands | `--wait` |
+|---|---|---|
+| Claude Code | Bash with `timeout: 600000`; `dangerouslyDisableSandbox: true` if Bash is sandboxed | 540 |
+| Codex | `sandbox_permissions: "require_escalated"`, `timeout_ms` 60000 above the wait | 240 |
+| Antigravity | `BypassSandbox`; brief in a file (`--brief <path>`); collect with `command_status` | 60 |
+| mca | Build mode `bash` | 45 |
+| Other | unsandboxed shell (it needs network, mca's config, `~/.mca-crew`) | 50 |
+
+Details for each agent: [references/hosts.md](references/hosts.md).
+
+## 3. Write a short brief
+
+mca can't see this chat, and runs bare (no `AGENTS.md`/`CLAUDE.md`; say "follow AGENTS.md" if it matters). Write 3 to 10 lines:
+
+- The ask, in the user's words, plus what they want back. For scout: "List each relevant file:line with one line on why. Answer the question in the summary."
+- What you already know: paths, names, constraints. Don't go looking for more.
+- For implement: the acceptance check written exactly as mca should run it, matched by an `--allow` pattern that names the check (`--allow "python3 -m unittest *"`, `--allow "npm test *"`). The relay refuses bare interpreters and shells like `python3 *`.
+
+## 4. Read the result
+
+Commands print a short JSON view:
+- `status`: `completed` means the run ended with a report, not that the report is right.
+- `model` and `cost`.
+- `claimed`: mca's `summary`, `findings` (`file`, `line`, `detail`), `changed_files`, `checks`, `open_issues`.
+- `flags`: things you must not miss, such as denied commands, a limit that ended the run, `evidence:` lines where mca's own activity log contradicts its report, or a read-only violation.
+- `worktree` (implement runs).
+- `record`: the run folder.
+
+`--full` prints the whole record. Failures are `error`, `timed_out`, `interrupted` and `mca_unavailable`; report them and the `flags`. If the failure is about mca, keys or the model, run `relay.py preflight` or `relay.py models --ready-only` and tell the user.
+
+## 5. Check in proportion
+
+- **Scout:** open only the locations you'll act on next, at the cited lines. Don't repeat the search. Drop what doesn't hold up.
+- **Review:** open each cited line before passing a finding on.
+- **Implement:** read `git -C <worktree> diff <base>` and rerun the check yourself. Then record your verdict: `relay.py verify <run_id> --verdict confirmed|partial|rejected --check "passed=<cmd>"`.
+- An `evidence:` flag means a claim is false or unsupported. Say so.
+
+## Follow-ups
+
+`relay.py run --resume <run_id> --wait <secs> --brief -` continues the same session, folder and mode; send only what changed. Changing the model needs `--fork`. Every other flag (limits, `--sandbox`, `--deny`, `--add-dir`, `--attach`) is in [references/options.md](references/options.md). The brief template and every record field are in [references/task-contract.md](references/task-contract.md).
+
+## Report to the user
+
+Say which mode and model ran and what it cost, then what mca said and what you confirmed, kept apart. For implement runs, give the worktree path and branch. Be brief.
+
+## Rules
+
+- Don't commit, push, merge or remove the worktree unless the user asks.
+- Never widen permissions to get past a denial. Rerun with a specific `--allow` for a command the task needs.
+- One task per run.
