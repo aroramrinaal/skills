@@ -96,7 +96,9 @@ def create_worktree(cwd, name, base):
     repo_key = f"{root.name}-{hashlib.sha1(str(root).encode()).hexdigest()[:8]}"
     path = crew_home() / "worktrees" / repo_key / name
     if path.exists():
-        raise Fail(f"{path} already exists; continue it with --resume RUN_ID or pick another name")
+        raise Fail(f"{path} already exists. To work in it, use the RUN_ID that `relay.py list` shows for it: "
+                   "--resume RUN_ID continues on the same model, --reuse-worktree RUN_ID starts a fresh session "
+                   "for a different model. Or pick another name")
     branch = f"crew/{name}"
     if git(root, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}", check=False).strip():
         raise Fail(f"branch {branch} already exists in {root}; pick another --worktree name")

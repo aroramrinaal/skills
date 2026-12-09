@@ -77,7 +77,9 @@ def flags(record):
     if observed.get("error"):
         out.append(f"git observation failed: {observed['error']}")
     if observed.get("commits"):
-        out.append("COMMITS were made: " + "; ".join(observed["commits"]))
+        label = ("COMMITS since the worktree's base, possibly from before this session"
+                 if (record.get("worktree") or {}).get("reused_from") else "COMMITS were made")
+        out.append(f"{label}: " + "; ".join(observed["commits"]))
     for denial in (record.get("mca") or {}).get("permission_denials") or []:
         out.append(f"denied: {str(denial.get('input') or denial.get('tool'))[:160]}")
     evidence = record.get("evidence") or {}
@@ -114,7 +116,7 @@ def digest(record):
     worktree = record.get("worktree")
     if worktree:
         view["worktree"] = {"path": worktree.get("path"), "branch": worktree.get("branch"),
-                            "base": (worktree.get("base") or "")[:12]}
+                            "base": (worktree.get("base") or "")[:12], "reused_from": worktree.get("reused_from")}
     else:
         view["cwd"] = record.get("cwd")
     view["claimed"] = record.get("claimed")

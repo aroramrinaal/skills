@@ -179,6 +179,8 @@ class RelayTests(RelayHarness):
         self.assertFalse((self.repo / "crew-was-here.txt").exists())
         code, again = self.relay("run", "--mode", "implement", "--worktree", "fix-typo", "--brief", "-")
         self.assertEqual(code, 2, again)
+        self.assertIn("--resume RUN_ID", again["error"])
+        self.assertIn("--reuse-worktree RUN_ID", again["error"])
 
     def test_requests_that_break_the_contract_are_refused_before_mca_runs(self):
         cases = [
@@ -212,7 +214,7 @@ class RelayTests(RelayHarness):
         self.assertEqual(second["request"]["resume_from"]["run_id"], first["run_id"])
         _, third = self.relay("run", "--resume", first["mca"]["session_id"], "--brief", "-", brief="Summarize.")
         self.assertEqual(third["request"]["resume_from"]["run_id"], second["run_id"])
-        # mca keeps the session's model and effort on -r: changing them needs --fork.
+        # mca keeps the session's model and effort on -r: changing them needs a fresh session or --fork.
         for args in (["--model", "deepseek-flash"], ["--provider", "deepseek"], ["--effort", "high"]):
             code, refused = self.relay("run", "--resume", first["run_id"], *args, "--brief", "-")
             self.assertEqual(code, 2, refused)

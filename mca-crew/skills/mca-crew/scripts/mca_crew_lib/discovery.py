@@ -108,12 +108,13 @@ def shorthand(info, provider_id, model):
     return None
 
 
-def resolve_model(info, provider_id, model):
+def resolve_model(info, provider_id, model, exact=False):
     """What a --provider/--model pair names, as far as the deployment config knows it.
 
     mca takes an alias, `provider/alias`, or the provider's own model id. An id the config doesn't
     list still works with providers that route by id (OpenRouter), so it is passed through, and
-    only its effort can't be checked against the model's own levels.
+    only its effort can't be checked against the model's own levels. `exact` skips loose names, for
+    a model mca itself reported.
     """
     table = providers(info)
     explicit_provider = provider_id
@@ -136,7 +137,7 @@ def resolve_model(info, provider_id, model):
         if found:
             alias, entry = found, catalog[found]
     loose = None
-    if entry is None and model and "/" not in model:
+    if entry is None and model and "/" not in model and not exact:
         loose = shorthand(info, explicit_provider, model)
         if loose:
             provider_id, alias = loose
@@ -150,6 +151,7 @@ def resolve_model(info, provider_id, model):
         "default_effort": (entry or provider).get("default_effort"),
         "has_key": provider.get("has_key"), "api_key_env": provider.get("api_key_env"),
         "currency": provider.get("currency"), "vision": (entry or {}).get("vision"),
+        "context_window": (entry or {}).get("context_window"),
         "shorthand": model if loose else None,
     }
 

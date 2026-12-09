@@ -33,11 +33,14 @@ def build_parser():
     run = sub.add_parser("run", help="start a review or implement run")
     run.add_argument("--mode", choices=MODES,
                      help="scout: read-only exploration or research (default); review: read-only bug hunt; "
-                          "implement: edits in a worktree (default when --worktree is given)")
+                          "implement: edits in a worktree (default with --worktree or --reuse-worktree)")
     run.add_argument("--brief", required=True, help="path to the brief, or - to read it from stdin")
     run.add_argument("--cwd", help="folder to work in (default: the current folder)")
     run.add_argument("--worktree", metavar="NAME", help="implement: create a git worktree on branch crew/NAME")
     run.add_argument("--base", metavar="REF", help="implement: commit the worktree starts from (default: HEAD)")
+    run.add_argument("--reuse-worktree", metavar="RUN",
+                     help="implement: start a fresh mca session in an earlier implement run's worktree, keeping its "
+                          "uncommitted changes (for a different model; inherits no options)")
     run.add_argument("--provider", help="mca provider id, e.g. openrouter (default: mca's default; see `models`)")
     run.add_argument("--model", help="model alias, provider/alias, or the provider's model id")
     run.add_argument("--effort", help="reasoning effort, one of the model's levels (see `models`)")
@@ -73,10 +76,14 @@ def build_parser():
     run.add_argument("--bash-timeout-max", type=int, default=None,
                      help="longest timeout a bash call may ask for, for slow test suites (default 300)")
     run.add_argument("--compact-at", default=None, metavar="PERCENT|TOKENS|off",
-                     help="compact the conversation at this share of the window or token count (default 75)")
+                     help="compact the conversation at this share of the window or token count "
+                          "(default: 120k tokens or 75%% of the window, whichever is lower; inherited on resume)")
     run.add_argument("--resume", metavar="RUN_OR_SESSION", help="send the brief as a follow-up in an earlier run's mca session")
     run.add_argument("--fork", action="store_true",
-                     help="with --resume: continue a copy of the session (needed to change --provider or --model)")
+                     help="with --resume: continue a copy of the session, on another effort or model; a new model "
+                          "rereads the whole conversation, so prefer --reuse-worktree or a new run")
+    run.add_argument("--allow-large-fork", action="store_true",
+                     help="with --fork: hand a large conversation to a different model anyway")
     run.add_argument("--background", action="store_true", help="return at once and poll with `status RUN --wait SECONDS`")
     run.add_argument("--wait", type=int, default=None, metavar="SECONDS",
                      help="run in the background and wait up to SECONDS for it here; poll with `status` if it isn't done")

@@ -4,8 +4,12 @@ FAKE_MCA_SCENARIO picks what `mca run` does: success (default), edit, tracked_ed
 budget_stop, provider_error, session_busy, structured_failed, fallback, inr_cost, garbage, sleep,
 term_result (sleeps, prints an interrupted result on SIGTERM), descendant, missing_report,
 invalid_report, invalid_nested_report.
+FAKE_MCA_CONTEXT is the result's context size in tokens (default 100), or `none` to leave it out.
 With --include-activity the result carries a ledger: FAKE_MCA_ACTIVITY (JSON) or one where the
 report's `pytest -q` check ran and passed and README.md line 1 was read.
+Sessions are remembered next to FAKE_MCA_LOG, so -r and --fork pick their model and effort as mca does:
+without --provider or --model a fork keeps the session's own and ignores --effort, and after a fallback
+a session goes back to the model it began with. FAKE_MCA_DEFAULT_PROVIDER changes the config's default.
 `info --json` follows FAKE_MCA_FEATURES (comma list), FAKE_MCA_NO_KEYS, FAKE_MCA_DEFAULT_NO_KEY,
 FAKE_MCA_NO_SANDBOX and FAKE_MCA_INFO_FAIL. Each run appends its argv, cwd, stdin and selected
 environment to the JSON-lines file named by FAKE_MCA_LOG.
@@ -40,40 +44,94 @@ def new_id():
     return "ses_" + secrets.token_hex(6) + "".join(secrets.choice(string.ascii_letters + string.digits) for _ in range(14))
 
 
+def catalog():
+    keys = not os.environ.get("FAKE_MCA_NO_KEYS")
+    model = lambda id_, efforts, default="auto", vision=None, window=None: {  # noqa: E731
+        "id": id_, "efforts": efforts, "default_effort": default, "vision": vision,
+        "context_window": window, "max_output": None}
+    return {
+        "openrouter": {"id": "openrouter", "name": "OpenRouter", "api_key_env": "OPENROUTER_API_KEY",
+                       "has_key": keys and not os.environ.get("FAKE_MCA_DEFAULT_NO_KEY"),
+                       "currency": "USD", "default_model": "glm-flash", "efforts": ["auto", "low", "medium", "high"],
+                       "default_effort": "auto", "upstream_routing": True,
+                       "models": {"glm-flash": model("z-ai/glm-flash", ["auto", "low", "high", "max"], window=1_000_000),
+                                  "deepseek-flash": model("deepseek/deepseek-flash", ["auto", "low", "high", "max"])}},
+        "deepseek": {"id": "deepseek", "name": "DeepSeek", "api_key_env": "DEEPSEEK_API_KEY", "has_key": keys,
+                     "currency": "USD", "default_model": "deepseek-chat", "efforts": ["low", "high", "max"],
+                     "default_effort": "high", "upstream_routing": False,
+                     "models": {"deepseek-chat": model("deepseek-chat", ["low", "high", "max"], "high", window=128_000)}},
+        "sarvam": {"id": "sarvam", "name": "Sarvam", "api_key_env": "SARVAM_API_KEY", "has_key": keys,
+                   "currency": "INR", "default_model": "sarvam-m", "efforts": ["auto"], "default_effort": "auto",
+                   "upstream_routing": False,
+                   "models": {"sarvam-m": model("sarvam-m", ["none", "low", "high"], "high", vision=False,
+                                                window=160_000)}},
+    }
+
+
+def default_provider():
+    return os.environ.get("FAKE_MCA_DEFAULT_PROVIDER", "openrouter")
+
+
 def info():
     if os.environ.get("FAKE_MCA_INFO_FAIL"):
         print("unknown command info", file=sys.stderr)
         return 1
     features = os.environ.get("FAKE_MCA_FEATURES")
-    keys = not os.environ.get("FAKE_MCA_NO_KEYS")
-    model = lambda id_, efforts, default="auto", vision=None: {  # noqa: E731
-        "id": id_, "efforts": efforts, "default_effort": default, "vision": vision,
-        "context_window": None, "max_output": None}
+    providers = catalog()
+    default = providers[default_provider()]
     print(json.dumps({
         "schema": 1, "version": "0.1 fake", "config_path": "/etc/mca/config.json", "data_dir": "/tmp/mca-data",
-        "default_provider": "openrouter", "default_model": "glm-flash", "default_effort": "auto",
-        "favorite_models": [],
+        "default_provider": default["id"], "default_model": default["default_model"],
+        "default_effort": default["default_effort"], "favorite_models": [],
         "headless": {"schema": 1, "features": features.split(",") if features is not None else FEATURES,
                      "sandbox_backend": None if os.environ.get("FAKE_MCA_NO_SANDBOX") else "sandbox-exec"},
-        "providers": {
-            "openrouter": {"id": "openrouter", "name": "OpenRouter", "api_key_env": "OPENROUTER_API_KEY",
-                           "has_key": keys and not os.environ.get("FAKE_MCA_DEFAULT_NO_KEY"),
-                           "currency": "USD", "default_model": "glm-flash", "efforts": ["auto", "low", "medium", "high"],
-                           "default_effort": "auto", "upstream_routing": True,
-                           "models": {"glm-flash": model("z-ai/glm-flash", ["auto", "low", "high", "max"]),
-                                      "deepseek-flash": model("deepseek/deepseek-flash", ["auto", "low", "high", "max"])}},
-            "deepseek": {"id": "deepseek", "name": "DeepSeek", "api_key_env": "DEEPSEEK_API_KEY", "has_key": keys,
-                         "currency": "USD", "default_model": "deepseek-chat", "efforts": ["low", "high", "max"],
-                         "default_effort": "high", "upstream_routing": False,
-                         "models": {"deepseek-chat": model("deepseek-chat", ["low", "high", "max"], "high")}},
-            "sarvam": {"id": "sarvam", "name": "Sarvam", "api_key_env": "SARVAM_API_KEY", "has_key": keys,
-                       "currency": "INR", "default_model": "sarvam-m", "efforts": ["auto"], "default_effort": "auto",
-                       "upstream_routing": False,
-                       "models": {"sarvam-m": model("sarvam-m", ["none", "low", "high"], "high", vision=False)}},
-        },
+        "providers": providers,
         "web": {"search_ready": True, "fetch_ready": True},
     }))
     return 0
+
+
+def choose(provider, selection):
+    """mca's chooseModel: an alias, a configured id, or any other id with the provider's efforts."""
+    models = provider["models"]
+    entry = models.get(selection) or next((m for m in models.values() if m["id"] == selection), None)
+    return entry or {"id": selection, "efforts": provider["efforts"], "default_effort": provider["default_effort"]}
+
+
+def parse_model(argv):
+    """The provider id, model and effort the flags name, checked as mca's argument parser does."""
+    providers = catalog()
+    named, selection = flag(argv, "--provider"), flag(argv, "--model")
+    head, _, tail = (selection or "").partition("/")
+    if head in providers and tail in providers[head]["models"]:
+        if named not in (None, head):
+            sys.exit(f"--model {selection} belongs to {head}, not --provider {named}.")
+        named, selection = head, tail
+    provider = providers[named or default_provider()]
+    model = choose(provider, selection or provider["default_model"])
+    effort = flag(argv, "--effort") or model["default_effort"]
+    if effort not in model["efforts"]:
+        sys.exit(f"--effort must be one of: {', '.join(model['efforts'])}.")
+    return provider["id"], model["id"], effort
+
+
+def session_path(session_id):
+    folder = os.environ["FAKE_MCA_LOG"] + ".sessions"
+    os.makedirs(folder, exist_ok=True)
+    return os.path.join(folder, session_id + ".json")
+
+
+def save_session(session_id, provider, model, effort):
+    with open(session_path(session_id), "w") as fh:
+        json.dump([provider, model, effort], fh)
+
+
+def load_session(session_id):
+    try:
+        with open(session_path(session_id)) as fh:
+            return json.load(fh)
+    except FileNotFoundError:
+        return ["openrouter", "z-ai/glm-flash", "auto"]  # a session the relay didn't start
 
 
 def main():
@@ -100,20 +158,36 @@ def main():
     if "--fork" in argv:
         session_id = new_id()
 
+    context = os.environ.get("FAKE_MCA_CONTEXT", "100")
+
+    provider, model, effort = parse_model(argv)
+    if "-r" in argv and not ("--fork" in argv and ("--provider" in argv or "--model" in argv)):
+        provider, model, saved = load_session(flag(argv, "-r"))
+        entry = choose(catalog()[provider], model)
+        effort = saved if saved in entry["efforts"] else entry["default_effort"]
+    save_session(session_id, provider, model, effort)
+    fallback = None
+    if scenario == "fallback":
+        fallback = {"turn": 2, "from_provider": provider, "from_model": model,
+                    "to_provider": "openrouter", "to_model": "deepseek/deepseek-flash", "reason": "503"}
+        # The session keeps the model it began with, but takes on the fallback's effort.
+        save_session(session_id, provider, model, "auto")
+        provider, model, effort = "openrouter", "deepseek/deepseek-flash", "auto"
+
     def result(stop_reason="done", exit_code=0, report=None, **extra):
         payload = {
             "type": "result", "t": "2026-12-06T00:00:00.000Z", "schema": 1, "stop_reason": stop_reason,
             "exit_code": exit_code, "answer": json.dumps(report) if report else "", "error": None,
             "session_id": session_id, "session_file": f"/tmp/mca-data/sessions/x/{session_id}.jsonl",
-            "provider": flag(argv, "--provider") or "openrouter",
-            "model": flag(argv, "--model") or "z-ai/glm-flash", "effort": flag(argv, "--effort") or "auto",
+            "provider": provider, "model": model, "effort": effort,
             "upstream": "FakeCloud", "upstreams": ["FakeCloud"], "context_hash": "0123456789abcdef",
             "context_hashes": ["0123456789abcdef"], "turns": 3, "tool_calls": 4, "duration_ms": 1200,
             "kept_incomplete": False, "compactions": {"mask": 0, "summary": 0, "failed": 0},
             "changes": None, "permission_denials": [], "usage": {"prompt_tokens": 10, "completion_tokens": 20},
             "cost": {"run": float(os.environ.get("FAKE_MCA_COST", "0.012")), "session": 0.05, "currency": "USD",
                      "complete": True, "pending": 0, "unknown": 0, "estimated": False},
-            "context": {"tokens": 100, "window": 1000, "percent": 10.0, "window_source": "catalog"},
+            "context": None if context == "none" else {"tokens": int(context), "window": 1000000, "percent": 10.0,
+                                                       "window_source": "catalog"},
             "mca_version": "0.1 fake", "structured_output": report,
         }
         if "--include-activity" in argv:
@@ -181,9 +255,8 @@ def main():
         return result("structured_output_failed", 1, None, error="no valid structured_output")
     if scenario == "budget_stop":
         return result("max_turns", 0, report, **extra)
-    if scenario == "fallback":
-        extra["fallback"] = {"turn": 2, "from_provider": "openrouter", "from_model": "z-ai/glm-flash",
-                             "to_provider": "openrouter", "to_model": "deepseek/deepseek-flash", "reason": "503"}
+    if fallback:
+        extra["fallback"] = fallback
     if scenario == "inr_cost":
         extra["cost"] = {"run": 1.5, "session": 3.0, "currency": "INR", "complete": True, "pending": 0,
                          "unknown": 0, "estimated": False}

@@ -14,7 +14,7 @@ license: MIT
 compatibility: For Claude Code, Codex, Antigravity, Gemini CLI, OpenCode, Cursor, Pi, mca, or any Agent Skills host with a shell tool, on macOS or Linux. Requires mca with headless schema 1 (mca info --json), a provider API key in the environment, Python 3.10+, git and ps. Relay commands need network and access to mca's config and sessions, which sandboxed hosts must grant.
 metadata:
   author: aroramrinaal
-  version: "0.2.0"
+  version: "0.3.0"
 ---
 
 # MCA Crew
@@ -28,6 +28,7 @@ The point is to spend fewer of your own tokens. mca, a cheaper worker model, doe
 The user writes in plain words, not flags. Translate:
 
 - **Model.** A model or provider word, right after the skill name or anywhere in the prompt ("deepseek", "on glm", "use kimi"), goes to `--model` as written. The relay resolves loose names and tells you what ran. With no name, leave `--model` out.
+- **Effort and cost.** If the model lacks the effort the user asked for, use the nearest lower level it has, never a higher one, and say so. Set `--max-cost` on a pricier pay-as-you-go model.
 - **Delegated parts.** "Subagent", "worker", "scout", "have mca/the cheap model…" mark the parts to delegate. Do the rest yourself, using the worker's answer.
 - **Mode**, from the verb:
 
@@ -89,7 +90,12 @@ Commands print a short JSON view:
 
 ## Follow-ups
 
-`relay.py run --resume <run_id> --wait <secs> --brief -` continues the same session, folder and mode; send only what changed. Changing the model needs `--fork`. Every other flag (limits, `--sandbox`, `--deny`, `--add-dir`, `--attach`) is in [references/options.md](references/options.md). The brief template and every record field are in [references/task-contract.md](references/task-contract.md).
+- **Same model:** `relay.py run --resume <run_id> --wait <secs> --brief -` continues the same session, folder and mode; send only what changed.
+- **Different model, implement:** `relay.py run --reuse-worktree <run_id> --model <word> --wait <secs> --brief -` starts a fresh session on top of the uncommitted work. Write a self-contained brief and pass `--allow` and limits again: nothing is inherited.
+- **Different model, scout or review:** a new run with the same `--cwd`.
+- `--resume <run_id> --fork --model <word>` only when the new model really needs the old conversation: it rereads all of it at full price, and the relay refuses large ones.
+
+Every other flag (limits, `--sandbox`, `--deny`, `--add-dir`, `--attach`) is in [references/options.md](references/options.md). The brief template and every record field are in [references/task-contract.md](references/task-contract.md).
 
 ## Report to the user
 

@@ -70,7 +70,7 @@ class CliOptionTests(RelayHarness):
     def test_compaction_and_duration_defaults(self):
         self.review()
         argv = self.last_argv()
-        self.assertEqual(self.flag(argv, "--compact-at"), "75")
+        self.assertEqual(self.flag(argv, "--compact-at"), "120k")
         self.assertEqual(self.flag(argv, "--max-duration"), "1650s")
         self.review("--compact-at", "off", "--timeout", "90")
         argv, env = self.last_argv(), self.runs()[-1]["env"]

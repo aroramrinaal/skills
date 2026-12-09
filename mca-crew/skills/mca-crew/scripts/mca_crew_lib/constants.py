@@ -30,10 +30,21 @@ STOP_SIGNALS = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)
 # answer with structured_output, so the report is usable; the record says which limit ended it.
 BUDGET_STOPS = ("max_turns", "max_tool_calls", "max_cost", "max_duration")
 
+# A fork onto another model is refused when the session's context is larger than this: none of it is
+# cached for the new model. Counted in tokens because the relay doesn't know prices.
+LARGE_FORK_TOKENS = 50_000
+
+# Without --compact-at a run compacts at the lower of these: a share of a 1M-token window alone would let
+# a chat grow to hundreds of thousands of tokens, all resent on every request.
+AUTO_COMPACT_TOKENS = 120_000
+AUTO_COMPACT_PERCENT = 75
+
+# compact_at None is worked out once the model is known (request.auto_compact_at); compact_at_auto says
+# that the value came from there and not from --compact-at, and is carried along with it on resume.
 DEFAULT_REQUEST = {
     "provider": None, "model": None, "effort": None, "fallback_model": None, "openrouter_provider": None,
     "config": None, "max_turns": 40, "max_tool_calls": 80, "max_cost": None, "max_duration_s": None,
-    "timeout_s": 1800, "bash_timeout_s": 60, "bash_timeout_max_s": 300, "compact_at": "75",
+    "timeout_s": 1800, "bash_timeout_s": 60, "bash_timeout_max_s": 300, "compact_at": None, "compact_at_auto": True,
     "allow": [], "deny": [], "add_dirs": [], "sandbox": False, "scrub_env": True, "web": False,
 }
 

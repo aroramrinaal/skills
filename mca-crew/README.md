@@ -66,7 +66,7 @@ Start a new chat in your agent afterwards so it picks up the skill.
 | mca mode | Plan (read-only) | Plan (read-only) | Build |
 | Tools | read, grep, git_status, bash | the same | also write, edit |
 | Bash | read-only git, `ls`, `pwd`, plus your `--allow` patterns; write redirections blocked | the same | the same, plus your `--allow` patterns |
-| Folder | the repo | the repo | a new worktree on branch `crew/<name>` |
+| Folder | the repo | the repo | a new worktree on branch `crew/<name>`, or an earlier run's (`--reuse-worktree`) |
 
 The calling agent is usually the expensive model, so the relay keeps its side cheap:
 
@@ -85,7 +85,9 @@ Every run:
 
 When mca has an activity ledger (`mca info` lists `activity`), every run passes `--include-activity`. mca then reports the bash commands that ran, with exit codes, and the lines each file was read at. The relay checks the report against that in `evidence`: a check claimed as passed that failed or never ran, and a finding citing a line mca never read, are flagged in the record and its `notes`. The run's status and mca's claim stay as reported.
 
-mca keeps a session's provider, model and effort on resume. The relay enforces that up front: changing any of them needs `--fork`. Cancellation sends SIGTERM first, so mca saves and unlocks the session, then stops the whole process group. `status` reconciles crashed workers; if a stop can't be confirmed, the run stays `orphaned` and keeps its reservation.
+mca keeps a session's provider, model and effort on resume. The relay enforces that up front. To hand work to a different model, `--reuse-worktree RUN` starts a fresh session in an earlier run's worktree, on top of its uncommitted changes and without the old conversation. `--fork` copies the conversation too, which the new model has to read uncached, so the relay refuses to fork a large one onto another model unless you add `--allow-large-fork`.
+
+Cancellation sends SIGTERM first, so mca saves and unlocks the session, then stops the whole process group. `status` reconciles crashed workers; if a stop can't be confirmed, the run stays `orphaned` and keeps its reservation.
 
 ### Where things are kept
 
@@ -107,6 +109,7 @@ mca-crew/
 ├── test/
 │   ├── fixtures/fake_mca.py          # Stands in for mca; no model calls
 │   ├── test_runner.py                # Modes, resume, fork, results, background runs
+│   ├── test_followups.py             # Worktree reuse, the large-fork guard, effort-only forks, compaction limits
 │   ├── test_regressions.py           # Permissions, tripwire, process ownership, crash recovery
 │   ├── test_hosts.py                 # Host detection, environment hygiene, nesting limit
 │   ├── test_cli_options.py           # Checks against mca info, flag translation
@@ -127,6 +130,7 @@ mca-crew/
             ├── policy.py             # The permission boundary (tools, allow/deny, env)
             ├── command.py            # Run record -> `mca run` argv
             ├── discovery.py          # `mca info --json`
+            ├── followup.py           # Worktree reuse, a fork's model, the large-fork guard
             ├── request.py            # Inheritance and validation
             ├── results.py            # mca's result -> record; git observation
             ├── evidence.py           # The report vs mca's activity ledger

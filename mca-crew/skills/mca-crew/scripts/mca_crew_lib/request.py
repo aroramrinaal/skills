@@ -8,11 +8,13 @@ import re
 from pathlib import Path
 
 from .constants import (
-    ACTIVE, COMPACT_RE, DEFAULT_REQUEST, READ_ONLY_MODES, DURATION_RE, EFFORT_RE, MODEL_RE, PROVIDER_RE, SES_ID_RE,
+    ACTIVE, AUTO_COMPACT_PERCENT, AUTO_COMPACT_TOKENS, COMPACT_RE, DEFAULT_REQUEST, READ_ONLY_MODES, DURATION_RE,
+    EFFORT_RE, MODEL_RE, PROVIDER_RE, SES_ID_RE,
 )
 from .errors import Fail
 from .policy import normalize_rule
 from .discovery import has_feature, providers, resolve_model
+from .followup import fresh_command, same_model, session_model, unchanged_fork_target
 
 
 def resolve_dir(value):
@@ -54,8 +56,24 @@ def parse_duration(value):
     return int(match.group(1)) * {"": 1, "s": 1, "m": 60, "h": 3600}[match.group(2)]
 
 
+def auto_compact_at(target):
+    """The --compact-at for a run that names none: the lower of a token count and a share of the window.
+
+    mca caps a token count at 95% of the window, so it is also safe when only mca knows the window.
+    """
+    window = (target or {}).get("context_window")
+    if window and window * AUTO_COMPACT_PERCENT / 100 < AUTO_COMPACT_TOKENS:
+        return str(AUTO_COMPACT_PERCENT)
+    return f"{AUTO_COMPACT_TOKENS // 1000}k"
+
+
 def effective_request(args, previous):
-    inherited = {**DEFAULT_REQUEST, **((previous or {}).get("request") or {})}
+    before = (previous or {}).get("request") or {}
+    inherited = {**DEFAULT_REQUEST, **before}
+    if before and "compact_at_auto" not in before:
+        # Older records don't say. 75 was their default, so it counts as automatic unless that run's own flag set it.
+        inherited["compact_at_auto"] = (inherited["compact_at"] in (None, "75")
+                                        and "compact_at" not in (before.get("overrides") or {}))
     overrides = {}
     fields = (("provider", "provider"), ("model", "model"), ("effort", "effort"),
               ("fallback_model", "fallback_model"), ("openrouter_provider", "openrouter_provider"),
@@ -67,6 +85,8 @@ def effective_request(args, previous):
         value = getattr(args, argument)
         if value is not None:
             inherited[field] = overrides[field] = value
+    if args.compact_at is not None:
+        inherited["compact_at_auto"] = False
     if args.max_duration is not None:
         inherited["max_duration_s"] = overrides["max_duration_s"] = parse_duration(args.max_duration)
     if not previous and inherited["config"] is None and os.environ.get("MCA_CREW_CONFIG"):
@@ -109,10 +129,8 @@ def effective_request(args, previous):
     cost = request["max_cost"]
     if cost is not None and (not math.isfinite(cost) or cost <= 0):
         raise Fail("--max-cost must be a finite number greater than 0")
-    compact = str(request["compact_at"]) if request["compact_at"] is not None else "off"
-    if not COMPACT_RE.fullmatch(compact):
+    if request["compact_at"] is not None and not COMPACT_RE.fullmatch(request["compact_at"]):
         raise Fail("--compact-at takes a percentage from 1 to 95 (75 or 75%), a token count (200k), or off")
-    request["compact_at"] = compact
     if request["max_duration_s"] and request["max_duration_s"] >= request["timeout_s"]:
         raise Fail("--max-duration must be shorter than --timeout, so mca can finish its last answer first")
     request["overrides"] = overrides
@@ -126,6 +144,7 @@ def check_against_info(request, info, previous, fork, resume_from):
     """
     notes = []
     locked = resume_from and not fork
+    switches = request["overrides"].get("provider") or request["overrides"].get("model")
     if locked:
         # mca keeps a continued session's provider and model; only a fork may switch.
         session = (previous or {}).get("mca") or {}
@@ -143,14 +162,22 @@ def check_against_info(request, info, previous, fork, resume_from):
             except Fail:
                 same = False
         if not same:
-            raise Fail("mca keeps a session's provider and model on resume; add --fork to continue "
-                       "on a different provider or model, or leave --provider and --model out")
+            command = fresh_command(previous, asked_provider, asked_model, request["overrides"].get("effort"))
+            raise Fail("mca keeps a session's provider and model on resume. For a different model, start a fresh "
+                       f"session with a self-contained brief: `{command}`. To stay on the session's model, leave "
+                       "--provider and --model out. Add --fork only if the new model needs the old conversation")
         asked_effort = request["overrides"].get("effort")
         if asked_effort and asked_effort not in (session.get("effort"), before.get("effort")):
             raise Fail("mca keeps a session's effort on resume; add --fork to continue at another effort, "
                        "or leave --effort out")
         target = resolve_model(info, provider, model) if (provider or model) else None
+    elif fork and not switches:
+        target = unchanged_fork_target(request, info, previous)
     else:
+        if fork and request["provider"] and not request["overrides"].get("provider") \
+                and not resolve_model(info, request["provider"], request["model"])["known"] \
+                and resolve_model(info, None, request["model"])["known"]:
+            request["provider"] = None  # inherited with the old model; the new one is another provider's
         target = resolve_model(info, request["provider"], request["model"])
         if target["shorthand"]:
             # Record what actually runs, so resume, `list` and the report name the real model.
@@ -169,6 +196,11 @@ def check_against_info(request, info, previous, fork, resume_from):
         if not target["known"] and not locked and request["model"]:
             notes.append(f"Model {request['model']!r} isn't in {target['provider']}'s configured aliases; it is "
                          "passed to the provider as a raw model id.")
+    # A resume keeps its limit. A fork onto another model keeps only an explicit one: an automatic one was
+    # worked out for the old model's window.
+    moved = fork and switches and not same_model(info, target, session_model(previous))
+    if request["compact_at"] is None or (moved and request["compact_at_auto"]):
+        request["compact_at"] = auto_compact_at(target)
     if request["sandbox"]:
         if not (info.get("headless") or {}).get("sandbox_backend") or not has_feature(info, "sandbox"):
             raise Fail("--sandbox needs sandbox-exec (macOS) or bwrap (Linux), and this mca reports none",

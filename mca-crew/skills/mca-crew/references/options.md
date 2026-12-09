@@ -6,7 +6,7 @@ Everything `relay.py run` takes beyond the basics in `SKILL.md`. `relay.py run -
 
 - `--model WORD`: an alias, `provider/alias`, the provider's own model id, or a loose name. A loose name is resolved in this order: a provider id (`deepseek`) means that provider's default model; otherwise the first alias containing the word (`glm`, `kimi`, `flash`), on the default provider first. The record's `notes` say what it resolved to. A name that matches nothing is passed through as a raw id (OpenRouter takes any id).
 - `--provider ID`: restricts `--model` to that provider.
-- `--effort LEVEL`: only a level listed for that model in `relay.py models`. Otherwise the run is refused before it starts.
+- `--effort LEVEL`: only a level listed for that model in `relay.py models`. Otherwise the run is refused before it starts. If the user asked for a level the model lacks, take the nearest lower one (`medium` becomes `low` when the levels are `low`, `high`, `max`) and tell them.
 - `--fallback-model MODEL`: switch once if the provider has an outage.
 - `--openrouter-provider HOSTS`: pin OpenRouter's upstream hosts.
 - Don't raise the model or effort because a command was denied or a check failed. Fix the brief or the `--allow` patterns instead.
@@ -32,10 +32,10 @@ Everything `relay.py run` takes beyond the basics in `SKILL.md`. `relay.py run -
 |---|---|---|
 | `--max-turns` | 40 | |
 | `--max-tool-calls` | 80 | |
-| `--max-cost` | none | In the provider's currency. |
+| `--max-cost` | none | In the provider's currency. Set it for a pricier pay-as-you-go model. |
 | `--timeout` | 1800 s | Seconds before the relay stops mca. |
 | `--max-duration` | timeout minus a margin | Leaves time for a slow run to end with a report. |
-| `--compact-at` | 75% of the context window | Keeps long runs inside it. |
+| `--compact-at` | 120k tokens or 75% of the model's window, whichever is lower | mca shrinks the conversation at this size, because every request resends it. Takes a token count (`200k`), a percentage or `off`. Raise it only when the task needs more in context at once: compaction loses detail. |
 | `--bash-timeout` | 60 s | How long one bash command may run. |
 | `--bash-timeout-max` | 300 s | Raise it for slow test suites. |
 
@@ -45,14 +45,38 @@ A limit that ends the run still produces a report. `flags` says which limit ende
 
 - `--worktree NAME` creates `~/.mca-crew/worktrees/…` on branch `crew/NAME`.
 - `--base REF` starts it from another commit (default `HEAD`). The user's uncommitted changes are not in it.
+- `--reuse-worktree RUN` starts a fresh session in an earlier run's worktree instead (below).
 - For a long run, ask mca in the brief to keep `NOTES.md` (goal, what it tried, next steps) and to reread it after a compaction.
 
-## Resume and fork
+## Follow-ups
+
+| Next step | Use |
+|---|---|
+| Same model | `--resume RUN` |
+| Different model, implement | `--reuse-worktree RUN --model WORD` |
+| Different model, scout or review | a new run with the same `--cwd` |
+| Same model, different effort | `--resume RUN --fork --effort LEVEL` |
+| Different model that really needs the old conversation | `--resume RUN --fork --model WORD` |
+
+A session or worktree belongs to one active run at a time.
+
+### Fresh session in an existing worktree
+
+`relay.py run --reuse-worktree RUN --model kimi --allow "npm test *" --max-cost 2 --wait SECONDS --brief -`
+
+- `RUN` is a finished implement run whose worktree still exists. Its uncommitted changes stay as they are, and the worker is told to start with `git status` and `git diff HEAD --stat`, then diff the files that matter one by one (mca cuts long command output), and to build on them.
+- The worktree's path, branch and base commit carry over. Nothing else does: no conversation, model, effort, limits, `--config`, `--allow`/`--deny`, `--add-dir`, `--sandbox` or `--web`. Pass what the new run needs and write a self-contained brief.
+- It can't be combined with `--resume`, `--fork`, `--worktree` or `--base`. Leave out `--mode` and `--cwd`.
+- `changed_files`, commits and the diff against the base include the earlier work. To see only the new worker's part, compare with the earlier run's `files.patch`.
+
+### Resume and fork
 
 - `--resume RUN` continues the same mca session, folder and mode.
-- mca keeps a session's provider, model and effort. To change any of them, add `--fork`, which continues a copy under a new session id.
-- Limits, `--allow`/`--deny`, `--add-dir`, `--sandbox` and `--web` are inherited. Explicit options override them, new patterns add to the inherited ones, and `--clear-allow`, `--clear-deny` and `--clear-add-dir` drop them first.
-- A session or worktree belongs to one active run at a time.
+- mca keeps a session's provider, model and effort. `--fork` continues a copy under a new session id, where they can change. With `--effort` alone the fork stays on the session's own model (after a `--fallback-model` switch, the one it began with). For a session the relay has no record of, name the model too.
+- A different provider or model has none of the conversation cached, so it reads all of it at full input price before doing any work. The relay refuses such a fork when the session's last known context is over 50,000 tokens. `--allow-large-fork` overrides that. If the size is unknown, the fork runs and `flags` says so. Forks that keep the provider and model are not checked.
+- With `--allow-large-fork`, `--compact-at` matters. An mca that checks the limit before the first request shrinks an over-limit chat before starting: it clears old tool output, or summarizes the chat from a trimmed copy. Older builds send the whole chat first. The relay can't tell which one you have.
+- On a resume or fork, limits, `--allow`/`--deny`, `--add-dir`, `--sandbox` and `--web` are inherited. Explicit options override them, new patterns add to the inherited ones, and `--clear-allow`, `--clear-deny` and `--clear-add-dir` drop them first.
+- `--compact-at` is inherited too. The exception is a fork onto another model: a default limit is worked out again for the new model's window, and only one you set yourself carries over. Records from before this rule don't say which it was, so there `75`, the old default, counts as a default unless that same run passed it.
 
 ## Output and other commands
 

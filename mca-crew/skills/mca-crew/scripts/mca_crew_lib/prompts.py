@@ -29,6 +29,21 @@ MODE_RULES = {
     "List every file you changed in `changed_files`.",
 }
 
+REUSED_WORKTREE_RULES = (
+    "This worktree already holds an earlier worker's changes, usually uncommitted, and you don't have that worker's "
+    "conversation. Before you edit anything, run `git status` and `git diff HEAD --stat`, then "
+    "`git diff HEAD -- <path>` for each file that matters to the brief, and read the relevant untracked files, which "
+    "`git diff` leaves out. Long command output is cut, so don't rely on one full diff. Build on those "
+    "changes: do not revert, discard or redo them unless the brief says so. In `changed_files`, list only the files you changed yourself."
+)
+
+
+def mode_rules(mode, worktree):
+    # Keyed on the worktree, which a resume inherits, so a session's system text stays the same and stays cached.
+    if (worktree or {}).get("reused_from"):
+        return f"{MODE_RULES[mode]}\n{REUSED_WORKTREE_RULES}"
+    return MODE_RULES[mode]
+
 
 def worker_rules(host):
     name = (host or {}).get("name")

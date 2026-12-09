@@ -17,6 +17,7 @@ Module map (each imports only the ones above it in its own column of concerns):
   evidence    the report's checks and citations vs mca's activity ledger
   results     mca's `result` object -> record; git observation
   execution   the gated launch of mca and recovery of lost workers
+  followup    a fresh session in an earlier run's worktree; a fork's model; the large-fork check
   request     request inheritance and validation against `mca info`
   digest      the short view commands print (the full record stays in run.json)
   preflight   `preflight`, `models`
