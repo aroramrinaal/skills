@@ -23,6 +23,7 @@ Module map (each imports only the ones above it in its own column of concerns):
   digest      the short view commands print (the full record stays in run.json)
   preflight   `preflight`, `models`
   run         `run`
+  messages    `messages`: prompts and final responses of an mca session, by number
   commands    `status`, `list`, `verify`, `cancel`, background worker
   cli         argument parsing and main()
 

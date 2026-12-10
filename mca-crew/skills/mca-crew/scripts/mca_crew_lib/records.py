@@ -78,6 +78,39 @@ def require_run(ref):
     return record
 
 
+def earlier_activity(record):
+    """What the runs before this one in its mca chat read and wrote: (ledgers, whether that is all of them).
+
+    A resumed worker still knows files it read in earlier runs. A fork starts with its source session's
+    conversation up to then, so the walk goes on there. A run without a ledger, or a session the relay has no
+    earlier run of, leaves a gap.
+    """
+    ledgers, complete, visited = [], True, set()
+    source, before = record["request"].get("resume_from"), record["created_at"]
+    records = all_records() if source else []
+    while source and source["session_id"] not in visited:
+        visited.add(source["session_id"])
+        runs = [r for r in records if r["run_id"] != record["run_id"] and r["created_at"] <= before
+                and r["mca"].get("session_id") == source["session_id"]]
+        for run in runs:
+            try:
+                ledger = json.loads(Path(run["files"]["activity"]).read_text())
+            except (KeyError, TypeError, OSError, ValueError):
+                ledger = None
+            if isinstance(ledger, dict):
+                ledgers.append(ledger)
+            else:
+                complete = False
+        if not runs:
+            complete = False
+            break
+        first = runs[-1]  # newest first, so this one began the session, unless it resumed or forked another
+        source, before = first["request"].get("resume_from"), first["created_at"]
+        if source and source["session_id"] in visited:
+            complete = False  # its session was already going before the relay's first run in it
+    return ledgers, complete
+
+
 def finish(record, status, error):
     record.update(status=status, error=error,
                   finished_at=None if status in ACTIVE else now(), recovery_owner=None)

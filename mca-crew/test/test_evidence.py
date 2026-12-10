@@ -115,6 +115,56 @@ class RelayEvidenceTests(RelayHarness):
         self.assertEqual(record["evidence"]["checks"][0]["verdict"], "contradicted")
         self.assertTrue(any("disagrees" in note for note in record["notes"]))
 
+    def follow_up(self, *args, reads=(), writes=(), **env):
+        """A run whose report cites src/a.py:12 and claims `pytest -q` passed; returns (record, seen)."""
+        ledger = {"commands": [], "reads": list(reads), "searches": [], "writes": list(writes), "web": [], "dropped": {}}
+        findings = [{"severity": "info", "title": "a", "detail": "", "file": "src/a.py", "line": 12}]
+        code, record = self.relay("run", *args, "--brief", "-", FAKE_MCA_ACTIVITY=json.dumps(ledger),
+                                  FAKE_MCA_FINDINGS=json.dumps(findings), **env)
+        self.assertEqual(code, 0, record)
+        return record, record["evidence"]["citations"][0]["seen"]
+
+    READ = [{"path": "src/a.py", "lines": [[1, 50]]}]
+
+    def test_a_follow_up_may_cite_what_earlier_runs_of_its_chat_read(self):
+        first, seen = self.follow_up("--mode", "review", reads=self.READ)
+        self.assertEqual(seen, "read")
+        second, seen = self.follow_up("--resume", first["run_id"])
+        self.assertEqual(seen, "read")
+        third, seen = self.follow_up("--resume", second["run_id"])
+        self.assertEqual(seen, "read")
+        self.assertFalse(any("never read" in note for note in third["notes"]))
+        # Counts and claimed checks stay this run's own.
+        self.assertEqual(third["evidence"]["counts"]["files_read"], 0)
+        self.assertEqual(third["evidence"]["checks"][0]["verdict"], "never_ran")
+
+    def test_the_whole_session_counts_whichever_of_its_runs_is_resumed(self):
+        first, seen = self.follow_up("--mode", "review")
+        self.assertEqual(seen, "file_not_read")
+        self.follow_up("--resume", first["run_id"], reads=self.READ)
+        self.assertEqual(self.follow_up("--resume", first["run_id"])[1], "read")
+
+    def test_a_fork_knows_its_source_up_to_the_fork_and_not_after(self):
+        first, _ = self.follow_up("--mode", "review")
+        fork, seen = self.follow_up("--resume", first["run_id"], "--fork")
+        self.assertEqual(seen, "file_not_read")
+        self.follow_up("--resume", first["run_id"], reads=self.READ)  # the source goes on without the fork
+        self.assertEqual(self.follow_up("--resume", fork["run_id"])[1], "file_not_read")
+        late, seen = self.follow_up("--resume", first["run_id"], "--fork")
+        self.assertEqual(seen, "read")
+        self.assertEqual(self.follow_up("--resume", late["run_id"])[1], "read")
+
+    def test_another_chat_does_not_count(self):
+        self.follow_up("--mode", "review", reads=self.READ)
+        self.assertEqual(self.follow_up("--mode", "review")[1], "file_not_read")
+
+    def test_an_earlier_run_without_a_ledger_leaves_it_unknown(self):
+        first, _ = self.follow_up("--mode", "review", reads=self.READ)
+        Path(first["files"]["activity"]).unlink()
+        self.assertEqual(self.follow_up("--resume", first["run_id"])[1], "unknown")
+        other_lines = [{"path": "src/a.py", "lines": [[40, 50]]}]
+        self.assertEqual(self.follow_up("--resume", first["run_id"], reads=other_lines)[1], "unknown")
+
     def test_an_mca_without_the_ledger_still_runs(self):
         features = "bare,bash-allow,bash-deny,compact-at,include-patch,json,json-schema,keep-incomplete,plan-bash,scrub-env,session-id,title"
         record = self.review(FAKE_MCA_FEATURES=features)

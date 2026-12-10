@@ -79,6 +79,9 @@ def cmd_preflight(args):
     if not has_feature(info, "activity"):
         report["notes"].append("This mca has no activity ledger (--include-activity), so the relay can't check "
                                "the report's claimed checks against what really ran. Update mca for that.")
+    if not has_feature(info, "session-messages"):
+        report["notes"].append("This mca has no `sessions messages`, so `relay.py messages` is unavailable. "
+                               "Update mca for that.")
     if not report["sandbox_backend"]:
         report["notes"].append("No OS sandbox backend (sandbox-exec or bwrap) was found, so --sandbox is unavailable.")
     if not report["git"]:

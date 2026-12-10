@@ -4,10 +4,8 @@ New mca run flags land here (and in request.py for validation and cli.py for the
 
 from __future__ import annotations
 
-from pathlib import Path
-
 from .constants import READ_ONLY_MODES
-from .util import depth_state
+from .util import data_dir_environment, depth_state
 from .policy import (
     BASIC_ALLOW, BUILT_IN_DENY, GIT_READ_ALLOW, HOST_CONTROL_PREFIXES, HOST_CONTROL_VARIABLES,
     IMPLEMENT_TOOLS, MCA_VARIABLES_DROPPED, NEVER_TOOLS, REVIEW_TOOLS, WEB_TOOLS,
@@ -121,9 +119,7 @@ def worker_environment(environ, request):
             env.pop(name, None)
     if request.get("compact_at") == "off":
         env["MCA_COMPACT_AT"] = "off"  # also overrides a worker default from the environment or config
-    data_dir = environ.get("MCA_CREW_DATA_DIR")
-    if data_dir:
-        env["MCA_DATA_DIR"] = str(Path(data_dir).expanduser())
+    env.update(data_dir_environment(environ))
     depth, _ = depth_state()
     env["MCA_CREW_DEPTH"] = str(depth + 1)
     return env

@@ -34,6 +34,12 @@ def runs_dir():
     return crew_home() / "runs"
 
 
+def data_dir_environment(environ):
+    """MCA_DATA_DIR for mca calls that touch worker sessions, when MCA_CREW_DATA_DIR moves them."""
+    data_dir = environ.get("MCA_CREW_DATA_DIR")
+    return {"MCA_DATA_DIR": str(Path(data_dir).expanduser())} if data_dir else {}
+
+
 def int_env(name, default):
     try:
         return int((os.environ.get(name) or "").strip() or default)

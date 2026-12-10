@@ -6,12 +6,17 @@ term_result (sleeps, prints an interrupted result on SIGTERM), descendant, missi
 invalid_report, invalid_nested_report.
 FAKE_MCA_CONTEXT is the result's context size in tokens (default 100), or `none` to leave it out.
 With --include-activity the result carries a ledger: FAKE_MCA_ACTIVITY (JSON) or one where the
-report's `pytest -q` check ran and passed and README.md line 1 was read.
+report's `pytest -q` check ran and passed and README.md line 1 was read. FAKE_MCA_FINDINGS (JSON) is the
+report's findings.
 Sessions are remembered next to FAKE_MCA_LOG, so -r and --fork pick their model and effort as mca does:
 without --provider or --model a fork keeps the session's own and ignores --effort, and after a fallback
 a session goes back to the model it began with. FAKE_MCA_DEFAULT_PROVIDER changes the config's default.
 `info --json` follows FAKE_MCA_FEATURES (comma list), FAKE_MCA_NO_KEYS, FAKE_MCA_DEFAULT_NO_KEY,
 FAKE_MCA_NO_SANDBOX and FAKE_MCA_INFO_FAIL; its config_path is --config, else FAKE_MCA_CONFIG_PATH.
+`sessions messages --json ID [WHICH]` serves FAKE_MCA_CHAT (a JSON list of full messages): an outline without
+WHICH, else the picked messages, with exit 1 if a picked response isn't done. Without FAKE_MCA_CHAT the session is
+unknown: exit 1 and only stderr, as for a number out of range. FAKE_MCA_MESSAGES_SCHEMA changes its schema number.
+These calls are logged (argv and MCA_DATA_DIR) to FAKE_MCA_LOG + ".messages", apart from the runs.
 `run` refuses a --title or --tag that mca would. Each run appends its argv, cwd, stdin and selected
 environment to the JSON-lines file named by FAKE_MCA_LOG.
 """
@@ -28,7 +33,8 @@ import time
 
 FEATURES = ["activity", "bare", "bash-allow", "bash-deny", "claude-compat", "compact-at", "fallback-model",
             "include-partial-messages", "include-patch", "json", "json-schema", "keep-incomplete",
-            "plan-bash", "recover-length", "sandbox", "scrub-env", "session-id", "stream-json", "tags", "title"]
+            "plan-bash", "recover-length", "sandbox", "scrub-env", "session-id", "session-messages", "stream-json", "tags",
+            "title"]
 LOGGED_ENV = ("ANTIGRAVITY_CSRF_TOKEN", "ANTIGRAVITY_LS_ADDRESS", "CLAUDECODE", "CLAUDE_CODE_SESSION_ID",
               "CLAUDE_CODE_MESSAGING_TOKEN", "MCA_SESSION_ID", "MCA_SESSION_FILE", "MCA_CLAUDE_COMPAT",
               "MCA_NO_SESSION", "MCA_CREW_DEPTH", "MCA_DATA_DIR", "MCA_COMPACT_AT", "CODEX_THREAD_ID")
@@ -153,6 +159,46 @@ def load_session(session_id):
         return ["openrouter", "z-ai/glm-flash", "auto"]  # a session the relay didn't start
 
 
+def pick(which, total):
+    """The message numbers a selector names: 5, last, last-1, 2..4, 3..last, 1,5 or all."""
+    def number(text):
+        match = re.fullmatch(r"last(?:-(\d+))?|(\d+)", text)
+        if not match:
+            sys.exit(f"Bad message selector {which!r}.")
+        value = int(match[2]) if match[2] else total - int(match[1] or 0)
+        if not 1 <= value <= total:
+            sys.exit(f"Message {text} is out of range: the session has {total} messages.")
+        return value
+
+    if which == "all":
+        return list(range(1, total + 1))
+    numbers = []
+    for part in which.split(","):
+        first, _, end = part.partition("..")
+        numbers += range(number(first), number(end or first) + 1)
+    return numbers
+
+
+def outline(message):
+    content = message.get("structured_output")
+    text = json.dumps(content) if content is not None else message["text"] or ""
+    kept = {key: value for key, value in message.items() if key not in ("text", "steers", "structured_output")}
+    return {**kept, "chars": len(text), "preview": text[:80]}
+
+
+def sessions_messages(argv):
+    with open(os.environ["FAKE_MCA_LOG"] + ".messages", "a") as log:
+        log.write(json.dumps({"argv": argv, "env": {"MCA_DATA_DIR": os.environ.get("MCA_DATA_DIR")}}) + "\n")
+    session_id, which = argv[3], argv[4] if len(argv) > 4 else None
+    if not os.environ.get("FAKE_MCA_CHAT"):
+        sys.exit(f"No session {session_id}.")
+    chat = json.loads(os.environ["FAKE_MCA_CHAT"])
+    chosen = [outline(m) for m in chat] if which is None else [chat[n - 1] for n in pick(which, len(chat))]
+    print(json.dumps({"schema": int(os.environ.get("FAKE_MCA_MESSAGES_SCHEMA", "1")), "session_id": session_id,
+                      "total": len(chat), "messages": chosen}))
+    return 1 if which is not None and any(m.get("status", "done") != "done" for m in chosen) else 0
+
+
 def main():
     argv = sys.argv[1:]
     if argv[:1] in (["--version"], ["-v"]):
@@ -163,6 +209,8 @@ def main():
     if argv[:2] == ["sessions", "new-id"]:
         print(new_id())
         return 0
+    if argv[:3] == ["sessions", "messages", "--json"] and len(argv) in (4, 5):
+        return sessions_messages(argv)
     if argv[:1] != ["run"]:
         print("unexpected command", argv, file=sys.stderr)
         return 1
@@ -256,7 +304,7 @@ def main():
                             "-c", "commit.gpgsign=false", "commit", "-qm", "unexpected commit"], check=True)
 
     report = {
-        "status": "complete", "summary": "Did the thing.", "findings": [],
+        "status": "complete", "summary": "Did the thing.", "findings": json.loads(os.environ.get("FAKE_MCA_FINDINGS", "[]")),
         "changed_files": ["crew-was-here.txt"] if scenario == "edit" else [],
         "checks": [{"command": "pytest -q", "status": "passed"}], "open_issues": [],
     }

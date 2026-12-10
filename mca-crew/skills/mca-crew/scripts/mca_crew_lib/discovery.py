@@ -1,4 +1,5 @@
-"""What the installed mca offers, from `mca info --json`: features, providers, models, efforts and keys."""
+"""What the installed mca offers, from `mca info --json`: features, providers, models, efforts and keys.
+Also the small `mca sessions` calls."""
 
 from __future__ import annotations
 
@@ -8,8 +9,9 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from .constants import HEADLESS_SCHEMA, INFO_SCHEMA, REQUIRED_FEATURES, SES_ID_RE
+from .constants import HEADLESS_SCHEMA, INFO_SCHEMA, MESSAGES_SCHEMA, REQUIRED_FEATURES, SES_ID_RE
 from .errors import Fail
+from .util import data_dir_environment
 
 
 def mca_bin():
@@ -166,3 +168,24 @@ def new_session_id(binary):
     if proc.returncode != 0 or not SES_ID_RE.fullmatch(value):
         raise Fail("`mca sessions new-id` gave no session id; update mca", 1, "mca_incompatible")
     return value
+
+
+def session_messages(binary, session_id, which=None):
+    """`mca sessions messages --json`: (its object, its exit code). It exits 1, still with JSON, when a picked
+    response isn't done; without JSON its stderr says what is wrong with the session or the selector."""
+    try:
+        proc = subprocess.run([binary, "sessions", "messages", "--json", session_id, *([which] if which is not None else [])],
+                              capture_output=True, text=True, errors="replace", timeout=60, stdin=subprocess.DEVNULL,
+                              env={**os.environ, **data_dir_environment(os.environ)})
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise Fail(f"could not run mca sessions messages: {exc}", 1, "error")
+    try:
+        chat = json.loads(proc.stdout)
+    except ValueError:
+        chat = None
+    if not isinstance(chat, dict):
+        detail = proc.stderr.strip()[-500:] or f"exit code {proc.returncode}, no JSON"
+        raise Fail(f"`mca sessions messages` failed for {session_id}: {detail}", 1, "error")
+    if chat.get("schema") != MESSAGES_SCHEMA:
+        raise Fail(f"mca sessions messages schema {chat.get('schema')!r} is not {MESSAGES_SCHEMA}", 1, "mca_incompatible")
+    return chat, proc.returncode

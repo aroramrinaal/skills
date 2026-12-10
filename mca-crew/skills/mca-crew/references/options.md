@@ -92,7 +92,41 @@ A session or worktree belongs to one active run at a time.
 - `run`, `status`, `verify` and `cancel` print the short view. `--full` (or `MCA_CREW_OUTPUT=full`) prints the whole record, which is also saved as `run.json` in the `record` folder.
 - `--background` returns at once. `--wait SECONDS` returns when the run finishes or the wait ends.
 - `status RUN… --wait SECONDS` waits for every run listed.
+- `messages RUN_OR_SESSION [WHICH]` prints any message of a worker's chat by number ([below](#messages-read-a-workers-chat)).
 - `list` shows recent runs, and `list --current` only this chat's. Give it the same `--host` as `run`.
 - `cancel RUN` stops a run: mca gets SIGTERM first, so it saves its session.
 - The user can open any worker session with `mca -r <session_id>`. Its title names the calling agent and the task ([Caller and name](#caller-and-name)).
 - `MCA_CREW_HOME` moves the state folder, `MCA_CREW_BIN` points at a specific mca, `MCA_CREW_CONFIG` names an mca deployment config, and `MCA_CREW_DATA_DIR` keeps worker sessions in their own folder.
+
+### `messages`: read a worker's chat
+
+`relay.py messages RUN_OR_SESSION [WHICH]` prints an mca session's prompts and final responses, without tool calls or thinking. It is read-only and makes no model call. It needs an mca that lists `session-messages` in `mca info`. Without that, `status RUN --full` still has a run's own report.
+
+**Reference.** A run id means that run's whole mca session. A `ses_…` id can be any mca session, with or without a relay run, such as one the user started. With `MCA_CREW_DATA_DIR` set, only sessions in that folder are found.
+
+**Numbers.** Turn 1 is messages 1 (the prompt) and 2 (the final response), turn 2 is 3 and 4, and so on, also for failed or running turns. They count through the whole session, so a resumed session holds the messages of every run in it, and `last` is the session's newest response, not necessarily that of the run you named.
+
+| `WHICH` | Prints |
+|---|---|
+| left out | An outline of every message, with `chars` and a `preview` instead of the content |
+| `5` | Message 5, here the third prompt |
+| `last` | The newest final response |
+| `last-1` | The newest prompt |
+| `2..4`, `3..last` | A range |
+| `1,5` | Several |
+| `all` | The whole chat; check `chars` in the outline first |
+
+**Output.** `run_id` (only if you gave a run id), `session_id`, `total` and `messages`. Empty fields are left out of each message; content is never shortened.
+
+| Message field | Meaning |
+|---|---|
+| `number`, `turn`, `role`, `at` | Its number, its turn, `user` or `assistant`, and the time |
+| `text` | The prompt, or the final response when it is plain text |
+| `steers` | Prompts only: what the user added while the turn was running |
+| `structured_output` | Responses only: the report as an object, in place of `text` |
+| `status` | Responses only: `done`, `error`, `canceled`, `running` or `incomplete` |
+| `stop_reason`, `error`, `provider`, `model` | Responses only: how it ended and what served it |
+
+There are no `flags`, evidence checks or cost here. Use `status RUN` for those.
+
+The exit code is mca's: 1 if a response you picked isn't `done`, with the JSON still printed. An unknown session, a bad `WHICH` or a number out of range prints mca's message in `error`.

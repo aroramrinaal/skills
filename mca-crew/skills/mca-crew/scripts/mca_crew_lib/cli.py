@@ -11,6 +11,7 @@ from .util import emit
 from .execution import cmd_exec
 from .preflight import cmd_models, cmd_preflight
 from .run import cmd_run
+from .messages import cmd_messages
 from .commands import cmd_cancel, cmd_list, cmd_status, cmd_verify, cmd_worker
 
 
@@ -100,6 +101,12 @@ def build_parser():
     status.add_argument("--wait", type=int, default=0, metavar="SECONDS", help="wait up to SECONDS for all of them to finish")
     status.add_argument("--full", action="store_true", help="print whole run records")
 
+    messages = sub.add_parser("messages", help="list an mca session's prompts and final responses, or print some by number")
+    messages.add_argument("ref", metavar="RUN_OR_SESSION", help="a run id (its whole session) or any mca session id")
+    messages.add_argument("which", nargs="?", metavar="WHICH",
+                          help="5, last, last-1, 2..4, 3..last, 1,5 or all; odd numbers are prompts, even ones final "
+                               "responses (default: an outline with previews)")
+
     listing = sub.add_parser("list", help="list recent runs, newest first")
     listing.add_argument("--limit", type=int, default=20)
     listing.add_argument("--current", dest="current", action="store_true",
@@ -130,6 +137,7 @@ COMMANDS = {
     "models": cmd_models,
     "run": cmd_run,
     "status": cmd_status,
+    "messages": cmd_messages,
     "list": cmd_list,
     "verify": cmd_verify,
     "cancel": cmd_cancel,

@@ -14,7 +14,7 @@ license: MIT
 compatibility: For Claude Code, Codex, Antigravity, Gemini CLI, OpenCode, Cursor, Pi, mca, or any Agent Skills host with a shell tool, on macOS or Linux. Requires mca with headless schema 1 (mca info --json), a provider API key in the environment, Python 3.10+, git and ps. Relay commands need network and access to mca's config and sessions, which sandboxed hosts must grant.
 metadata:
   author: aroramrinaal
-  version: "0.4.0"
+  version: "0.5.0"
 ---
 
 # MCA Crew
@@ -83,6 +83,8 @@ Commands print a short JSON view:
 - `record`: the run folder.
 
 `--full` prints the whole record. Failures are `error`, `timed_out`, `interrupted` and `mca_unavailable`; report them and the `flags`. If the failure is about mca, keys or the model, run `relay.py preflight` or `relay.py models --ready-only` and tell the user.
+
+`run --wait` and `status` already include the final report, so don't call `messages` after them by habit. To read a worker's chat, run `relay.py messages <run_id or ses_…>` for a numbered outline, then pick only what you need: `relay.py messages <run_id or ses_…> 5`, or `last`, `last-1`, `2..4`. Odd numbers are prompts, even ones final responses. It leaves out `flags`, so check those with `status` before acting on a result. Never open session files or raw output for this. Details: [references/options.md](references/options.md#messages-read-a-workers-chat).
 
 ## 5. Check in proportion
 

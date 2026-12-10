@@ -12,6 +12,7 @@ from the calling agent's own verification.
   relay.py models [--ready-only]         list providers, model aliases and their effort levels
   relay.py run --mode review ...         start a run (see `relay.py run --help`)
   relay.py status RUN [--wait SECONDS]   print a run record
+  relay.py messages RUN_OR_SESSION [N]   list a worker chat's messages, or print those picked by number
   relay.py list [--limit N] [--current]  list recent runs
   relay.py verify RUN --verdict V ...    record the calling agent's own verification
   relay.py cancel RUN                    stop a running run

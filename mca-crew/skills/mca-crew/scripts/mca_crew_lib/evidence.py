@@ -102,8 +102,10 @@ def _relative(path, cwd):
     return path
 
 
-def compare_citations(findings, reads, cwd, dropped=0, writes=()):
+def compare_citations(findings, reads, cwd, dropped=0, writes=(), complete=True):
     """One entry per finding that cites a file and line: was that line among the lines read?
+
+    `complete` is False when part of the chat has no ledger, so a line not found here may have been read there.
 
     grep output also shows lines, so an unread citation is a reason to look, not proof of a
     made-up finding.
@@ -122,23 +124,37 @@ def compare_citations(findings, reads, cwd, dropped=0, writes=()):
         if _relative(path, cwd) in written and not any(start <= line <= end for start, end in spans or []):
             seen = "written"  # mca made or edited the file, so it knows its contents without reading them
         elif spans is None:
-            seen = "unknown" if dropped else "file_not_read"
+            seen = "unknown" if dropped or not complete else "file_not_read"
         elif any(start <= line <= end for start, end in spans):
             seen = "read"
         else:
-            seen = "line_not_read"
+            seen = "line_not_read" if complete else "unknown"
         results.append({"file": path, "line": line, "title": finding.get("title"), "seen": seen})
     return results
 
 
-def compare(claimed, activity, cwd):
-    """Evidence for a record: per-check and per-citation results, counts, and notes worth passing on."""
-    dropped = activity.get("dropped") if isinstance(activity.get("dropped"), dict) else {}
-    commands = [c for c in activity.get("commands") or [] if isinstance(c, dict)]
-    reads = [r for r in activity.get("reads") or [] if isinstance(r, dict)]
+def _entries(activity, key):
+    return [item for item in activity.get(key) or [] if isinstance(item, dict)]
+
+
+def _dropped(activity):
+    return activity["dropped"] if isinstance(activity.get("dropped"), dict) else {}
+
+
+def compare(claimed, activity, cwd, earlier=(), complete=True):
+    """Evidence for a record: per-check and per-citation results, counts, and notes worth passing on.
+
+    `earlier` are the ledgers of previous runs in the same chat (records.earlier_activity). They count for
+    citations, since the worker still knows what it read then. Checks and counts are this run's alone: a test
+    that passed before a follow-up's edits says nothing about the code now.
+    """
+    dropped = _dropped(activity)
+    commands, reads = _entries(activity, "commands"), _entries(activity, "reads")
+    chat = [activity, *earlier]
     checks = compare_checks((claimed or {}).get("checks"), commands, dropped.get("commands") or 0)
-    citations = compare_citations((claimed or {}).get("findings"), reads, cwd, dropped.get("reads") or 0,
-                                  activity.get("writes") or [])
+    citations = compare_citations((claimed or {}).get("findings"), [r for a in chat for r in _entries(a, "reads")], cwd,
+                                  sum(_dropped(a).get("reads") or 0 for a in chat),
+                                  [w for a in chat for w in _entries(a, "writes")], complete)
     counts = {
         "commands_run": len(commands),
         "commands_failed": sum(1 for c in commands if _outcome(c) != PASSED),

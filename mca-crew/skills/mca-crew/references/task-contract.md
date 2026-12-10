@@ -63,6 +63,8 @@ The relay passes a JSON schema with `--json-schema`, so mca's final answer is a 
 
 `run`, `status`, `verify` and `cancel` print a short view (`run_id`, `status`, `mode`, `model`, `elapsed_s`, `cost`, `cwd` or `worktree`, `claimed`, implement's `changed_files`, `stop_reason`, `flags`, `verdict`, `record`), with empty fields left out. `flags` gathers errors, permission denials, evidence disagreements, a read-only violation, commits and notes. `--full` prints the whole record, saved as `~/.mca-crew/runs/<run_id>/run.json`, next to the brief, the worker's instructions, the report schema, `command.json` (the exact `mca run` argv), mca's raw output and `mca.patch`.
 
+`messages` prints the prompts and final responses of a run's whole mca session by number: [options.md](options.md#messages-read-a-workers-chat) has the selectors and fields.
+
 | Field | Meaning |
 |---|---|
 | `name` | The task's short name, from `--name`, the resumed run or the worktree; null if none. Older records don't have it |
@@ -76,7 +78,7 @@ The relay passes a JSON schema with `--json-schema`, so mca's final answer is a 
 | `claimed` | mca's report (above), or `null` if it didn't return a valid one |
 | `report_error` | Why the report is missing or invalid |
 | `observed` | What the relay saw in git: `changed_files`, `commits` added, and for review runs `read_only_violation`, `head_before`/`head_after`, `coverage_complete`. `mca_changes` is mca's own record of the diff (`files_changed`, `untracked`, `patch_bytes`, `patch_truncated`) |
-| `evidence` | The report checked against mca's activity ledger (`--include-activity`, used whenever `mca info` lists `activity`; null otherwise). `checks`: per claimed `passed`/`failed` check, the `observed` outcome of its last run (`passed`, `failed`, `timed_out`, `error`, `not_run`, `unknown`), `exit_code`, `runs`, `ran_as` (when matched loosely) and `verdict` (`consistent`, `contradicted`, `never_ran`, `unknown`). `citations`: per finding with `file` and `line`, `seen` (`read`, `written` for a file mca made or edited, `line_not_read`, `file_not_read`, `unknown`). `counts`: commands run and failed, files read, searches, files written, web calls, contradicted, never_ran, unread_citations. `dropped`: ledger entries mca left out |
+| `evidence` | The report checked against mca's activity ledger (`--include-activity`, used whenever `mca info` lists `activity`; null otherwise). `checks`: per claimed `passed`/`failed` check, the `observed` outcome of its last run (`passed`, `failed`, `timed_out`, `error`, `not_run`, `unknown`), `exit_code`, `runs`, `ran_as` (when matched loosely) and `verdict` (`consistent`, `contradicted`, `never_ran`, `unknown`). `citations`: per finding with `file` and `line`, `seen` (`read`, `written` for a file mca made or edited, `line_not_read`, `file_not_read`, `unknown`); on `--resume` and `--fork`, files read or written in the chat's earlier runs count too, and `unknown` also covers a chat with an earlier part the relay has no ledger for. `checks` and `counts` cover this run only. `counts`: commands run and failed, files read, searches, files written, web calls, contradicted, never_ran, unread_citations. `dropped`: ledger entries mca left out |
 | `verification` | Your verdict. It stays `pending` until `relay.py verify` records `confirmed`, `partial` or `rejected` with the checks you ran |
 | `notes`, `error` | Warnings (including a limit that ended the run), and the failure reason if there was one |
 | `files` | Paths of the brief, raw output, `patch` and the rest |

@@ -11,6 +11,7 @@ from .errors import Fail
 from .report import validate_report
 from .gitops import fingerprint, git, git_status
 from .evidence import compare
+from .records import earlier_activity
 
 
 def parse_result(stdout):
@@ -99,7 +100,7 @@ def read_result(record, stdout, stderr, status, error):
         path = Path(record["files"]["run_dir"]) / "activity.json"
         path.write_text(json.dumps(activity, indent=2))
         record["files"]["activity"] = str(path)
-        record["evidence"], notes = compare(record["claimed"], activity, record["cwd"])
+        record["evidence"], notes = compare(record["claimed"], activity, record["cwd"], *earlier_activity(record))
         record["notes"].extend(notes)
 
     stop, exit_code = mca.get("stop_reason"), mca.get("exit_code")

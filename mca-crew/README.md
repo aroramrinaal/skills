@@ -74,6 +74,7 @@ The calling agent is usually the expensive model, so the relay keeps its side ch
 - **One call.** `run --wait` starts the run and waits for it.
 - **A short JSON view.** It holds the report, cost and anything to worry about, about a tenth the size of the full record.
 - **Several runs at once.** `status A B --wait` waits for all of them.
+- **Any message by number.** `messages` outlines a worker's chat, then prints just the prompts or final responses you pick (needs an mca that lists `session-messages`).
 
 Every run:
 
@@ -83,7 +84,7 @@ Every run:
 - **Stops cleanly:** with `--keep-incomplete`, stopped work stays in the session. A `--max-duration` is derived from the timeout, so a slow run still ends with a report.
 - **`--sandbox`:** adds the OS sandbox for bash: no network, writes only in the workspace, credential folders hidden.
 
-When mca has an activity ledger (`mca info` lists `activity`), every run passes `--include-activity`. mca then reports the bash commands that ran, with exit codes, and the lines each file was read at. The relay checks the report against that in `evidence`: a check claimed as passed that failed or never ran, and a finding citing a line mca never read, are flagged in the record and its `notes`. The run's status and mca's claim stay as reported.
+When mca has an activity ledger (`mca info` lists `activity`), every run passes `--include-activity`. mca then reports the bash commands that ran, with exit codes, and the lines each file was read at. The relay checks the report against that in `evidence`: a check claimed as passed that failed or never ran, and a finding citing a line mca never read, are flagged in the record and its `notes`. For citations, what the worker read in earlier runs of the same chat counts too; a claimed check must have run in this one. The run's status and mca's claim stay as reported.
 
 mca keeps a session's provider, model and effort on resume. The relay enforces that up front. To hand work to a different model, `--reuse-worktree RUN` starts a fresh session in an earlier run's worktree, on top of its uncommitted changes and without the old conversation. `--fork` copies the conversation too, which the new model has to read uncached, so the relay refuses to fork a large one onto another model unless you add `--allow-large-fork`.
 
@@ -118,6 +119,7 @@ mca-crew/
 │   ├── test_cli_options.py           # Checks against mca info, flag translation
 │   ├── test_evidence.py              # Claimed checks and citations vs mca's activity ledger
 │   ├── test_fast_path.py             # Loose model names, scout default, run --wait, the short view
+│   ├── test_messages.py              # `messages`: a session's prompts and responses by number
 │   ├── test_skill_package.py         # Links, icons, modular layout, running from a copied install
 │   └── test_live_cli.py              # Opt-in smoke tests against the real mca
 └── skills/mca-crew/
@@ -140,6 +142,7 @@ mca-crew/
             ├── results.py            # mca's result -> record; git observation
             ├── evidence.py           # The report vs mca's activity ledger
             ├── digest.py             # The short view commands print
+            ├── messages.py           # `messages`: a session's chat by number
             └── ...
 ```
 

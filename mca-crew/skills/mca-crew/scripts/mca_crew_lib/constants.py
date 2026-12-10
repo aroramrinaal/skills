@@ -13,6 +13,7 @@ RELAY_SCRIPT = SKILL_DIR / "scripts" / "relay.py"
 RECORD_SCHEMA = "mca-crew.run/v1"
 INFO_SCHEMA = 1
 HEADLESS_SCHEMA = 1
+MESSAGES_SCHEMA = 1  # `mca sessions messages --json`
 
 # Every run relies on these; a missing one means the installed mca is too old. No weaker fallback.
 REQUIRED_FEATURES = ("bare", "bash-allow", "bash-deny", "include-patch", "json", "json-schema",
