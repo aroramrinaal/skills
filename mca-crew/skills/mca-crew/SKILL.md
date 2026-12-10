@@ -14,7 +14,7 @@ license: MIT
 compatibility: For Claude Code, Codex, Antigravity, Gemini CLI, OpenCode, Cursor, Pi, mca, or any Agent Skills host with a shell tool, on macOS or Linux. Requires mca with headless schema 1 (mca info --json), a provider API key in the environment, Python 3.10+, git and ps. Relay commands need network and access to mca's config and sessions, which sandboxed hosts must grant.
 metadata:
   author: aroramrinaal
-  version: "0.3.0"
+  version: "0.4.0"
 ---
 
 # MCA Crew
@@ -44,20 +44,23 @@ The user writes in plain words, not flags. Translate:
 ## 2. Run it: one command
 
 ```bash
-python3 "<skill-dir>/scripts/relay.py" run --mode <mode> --cwd "<repo>" --model <word> --wait <secs> --brief - <<'EOF'
+python3 "<skill-dir>/scripts/relay.py" run --host <agent> --name "<2-4 words>" --mode <mode> --cwd "<repo>" --model <word> --wait <secs> --brief - <<'EOF'
 <brief>
 EOF
 ```
 
-`--wait` starts the run and waits for it in the same call. If it comes back still `running`, call `relay.py status <run_id> --wait <secs>`. For parallel runs, start each with `--background`, then `relay.py status <id1> <id2> --wait <secs>`.
+- `--host`: the agent you are actually running in, by its id in the table below. Don't copy one from an example.
+- `--name`: what the task is about, such as "rate limit scan". The user sees both in mca's session list.
 
-| Your agent | Run relay commands | `--wait` |
-|---|---|---|
-| Claude Code | Bash with `timeout: 600000`; `dangerouslyDisableSandbox: true` if Bash is sandboxed | 540 |
-| Codex | `sandbox_permissions: "require_escalated"`, `timeout_ms` 60000 above the wait | 240 |
-| Antigravity | `BypassSandbox`; brief in a file (`--brief <path>`); collect with `command_status` | 60 |
-| mca | Build mode `bash` | 45 |
-| Other | unsandboxed shell (it needs network, mca's config, `~/.mca-crew`) | 50 |
+`--wait` starts the run and waits for it in the same call. If it comes back still `running`, call `relay.py status <run_id> --wait <secs>`. For parallel runs, start each with `--background` instead of `--wait` and its own `--name`, then `relay.py status <id1> <id2> --wait <secs>`.
+
+| Your agent | `--host` | Run relay commands | `--wait` |
+|---|---|---|---|
+| Claude Code | `claude-code` | Bash with `timeout: 600000`; `dangerouslyDisableSandbox: true` if Bash is sandboxed | 540 |
+| Codex | `codex` | `sandbox_permissions: "require_escalated"`, `timeout_ms` 60000 above the wait | 240 |
+| Antigravity | `antigravity` | `BypassSandbox`; brief in a file (`--brief <path>`); collect with `command_status` | 60 |
+| mca | `mca` | Build mode `bash` | 45 |
+| Other | `gemini-cli`, `opencode`, `cursor`, `pi`, or your own name in that style | unsandboxed shell (it needs network, mca's config, `~/.mca-crew`) | 50 |
 
 Details for each agent: [references/hosts.md](references/hosts.md).
 
@@ -90,8 +93,8 @@ Commands print a short JSON view:
 
 ## Follow-ups
 
-- **Same model:** `relay.py run --resume <run_id> --wait <secs> --brief -` continues the same session, folder and mode; send only what changed.
-- **Different model, implement:** `relay.py run --reuse-worktree <run_id> --model <word> --wait <secs> --brief -` starts a fresh session on top of the uncommitted work. Write a self-contained brief and pass `--allow` and limits again: nothing is inherited.
+- **Same model:** `relay.py run --resume <run_id> --host <agent> --wait <secs> --brief -` continues the same session, folder, mode and name; send only what changed.
+- **Different model, implement:** `relay.py run --reuse-worktree <run_id> --host <agent> --name "<2-4 words>" --model <word> --wait <secs> --brief -` starts a fresh session on top of the uncommitted work. Write a self-contained brief and pass `--allow` and limits again: nothing is inherited.
 - **Different model, scout or review:** a new run with the same `--cwd`.
 - `--resume <run_id> --fork --model <word>` only when the new model really needs the old conversation: it rereads all of it at full price, and the relay refuses large ones.
 

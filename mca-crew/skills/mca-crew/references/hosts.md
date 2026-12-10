@@ -61,7 +61,18 @@ Gemini CLI, OpenCode, Cursor, Pi and similar agents work the same way:
 - Install the skill where the agent looks for global skills (for example `~/.gemini/skills/` for Gemini CLI or `~/.config/opencode/skills/` for OpenCode), or in the project's `.agents/skills/`.
 - If the agent runs shell commands in a sandbox, request unsandboxed execution for relay commands only. If it can't grant network and home-folder access, stop and tell the user.
 - If you don't know your shell tool's time limit, use `run --wait 50` and poll with `status --wait 50`.
-- OpenCode sets `OPENCODE_SESSION_ID`, Pi `PI_SESSION_ID` and Cursor `CURSOR_SESSION_ID`, so `list --current` works there.
+- **Chat id.** `list --current` needs one. Pi sets `PI_SESSION_ID`, and recent OpenCode 2 releases set `OPENCODE_SESSION_ID`. OpenCode 1.x (`OPENCODE=1`), Gemini CLI (`GEMINI_CLI=1`) and Cursor's CLI (`CURSOR_AGENT=1`) only show that they are running, so their runs are named but `list --current` can't filter by chat.
+
+## How the host is chosen
+
+The host goes into the run record, the mca session's title and its labels. In order:
+
+1. `MCA_CREW_HOST`, with `MCA_CREW_HOST_SESSION` as the chat id.
+2. The one agent whose variables are set. If `--host` names another, it is ignored and a note says so.
+3. `--host`, when no agent or several are detected (for example Claude Code started from Codex, which inherits Codex's variables). The chat id comes from that agent's own variables, and `also_detected` lists the others.
+4. Without `--host`, the first match among several, with a note.
+
+`CURSOR_TRACE_ID` only suggests a Cursor terminal, where any agent may be running, so it counts only when neither another agent's variables nor `--host` name the caller.
 
 ## Your own agent harness
 
@@ -71,6 +82,6 @@ A custom harness can run this skill if it:
 2. Has a shell tool that can run `python3` with network access and the user's home folder, keeping `HOME`, `PATH` and the provider keys so `mca` finds its config.
 3. Either lets a command run for `--timeout` plus a minute, or lets the model poll, as above.
 
-To label runs from another harness, set `MCA_CREW_HOST=<agent-name>` (lowercase letters, digits, `.`, `_`, `-`) and `MCA_CREW_HOST_SESSION=<chat id>` in the shell tool's environment. When several agents' variables are set (for example Codex started from a Claude Code terminal), the relay records the first match and adds a note; setting `MCA_CREW_HOST` settles it.
+To label runs from another harness, set `MCA_CREW_HOST=<agent-name>` (lowercase letters, digits, `.`, `_`, `-`) and `MCA_CREW_HOST_SESSION=<chat id>` in the shell tool's environment. `--host <agent-name>` also works, but carries no chat id for an agent the relay doesn't know.
 
 Other settings: `MCA_CREW_BIN` (a specific mca executable), `MCA_CREW_CONFIG` (an mca deployment config for every run), `MCA_CREW_DATA_DIR` (keep worker sessions in their own `MCA_DATA_DIR`), `MCA_CREW_HOME` (the state folder).

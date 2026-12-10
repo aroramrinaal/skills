@@ -10,6 +10,7 @@ Module map (each imports only the ones above it in its own column of concerns):
   hosts       which calling agent runs the relay
   prompts     the worker's appended system text
   discovery   `mca info --json`: features, providers, models, efforts, keys
+  labels      the run's name, and the title and labels its mca session gets
   command     run record -> `mca run` argv and the worker's environment
   gitops      git status, read-only fingerprint, implement worktrees
   processes   process identity and process-group stops

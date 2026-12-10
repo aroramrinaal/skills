@@ -35,6 +35,12 @@ def build_parser():
                      help="scout: read-only exploration or research (default); review: read-only bug hunt; "
                           "implement: edits in a worktree (default with --worktree or --reuse-worktree)")
     run.add_argument("--brief", required=True, help="path to the brief, or - to read it from stdin")
+    run.add_argument("--host", metavar="ID",
+                     help="the agent you are running in, e.g. claude-code or codex; used when its environment "
+                          "doesn't settle it (MCA_CREW_HOST overrides both)")
+    run.add_argument("--name", metavar="TEXT",
+                     help="2-4 words on the task, shown in the mca session's title (default: the worktree's name, "
+                          "or the earlier run's name on resume)")
     run.add_argument("--cwd", help="folder to work in (default: the current folder)")
     run.add_argument("--worktree", metavar="NAME", help="implement: create a git worktree on branch crew/NAME")
     run.add_argument("--base", metavar="REF", help="implement: commit the worktree starts from (default: HEAD)")
@@ -98,6 +104,7 @@ def build_parser():
     listing.add_argument("--limit", type=int, default=20)
     listing.add_argument("--current", dest="current", action="store_true",
                          help="only runs started from the calling agent's current chat")
+    listing.add_argument("--host", metavar="ID", help="with --current: the agent you are running in, as for `run`")
 
     verify = sub.add_parser("verify", help="record the calling agent's verification, kept apart from mca's claim")
     verify.add_argument("run", help="run id or mca session id")

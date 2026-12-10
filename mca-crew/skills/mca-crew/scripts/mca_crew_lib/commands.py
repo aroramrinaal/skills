@@ -28,10 +28,11 @@ def cmd_status(args):
 
 
 def cmd_list(args):
-    chat = detect_host()["session_id"] if args.current else None
+    host = detect_host(args.host)
+    chat = host["session_id"] if args.current else None
     if args.current and not chat:
         raise Fail("no chat id was found for the calling agent, so there's nothing to filter by; "
-                   "set MCA_CREW_HOST and MCA_CREW_HOST_SESSION")
+                   "pass --host as you did to `run`, or set MCA_CREW_HOST and MCA_CREW_HOST_SESSION")
     rows = []
     for record in all_records():
         if args.current and (record.get("host") or {}).get("session_id") != chat:
@@ -41,6 +42,7 @@ def cmd_list(args):
             "run_id": record["run_id"],
             "created_at": record["created_at"],
             "host": (record.get("host") or {}).get("agent"),
+            "name": record.get("name"),
             "mode": record["mode"],
             "status": record["status"],
             "cwd": record["cwd"],

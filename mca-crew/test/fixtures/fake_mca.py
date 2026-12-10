@@ -11,12 +11,14 @@ Sessions are remembered next to FAKE_MCA_LOG, so -r and --fork pick their model 
 without --provider or --model a fork keeps the session's own and ignores --effort, and after a fallback
 a session goes back to the model it began with. FAKE_MCA_DEFAULT_PROVIDER changes the config's default.
 `info --json` follows FAKE_MCA_FEATURES (comma list), FAKE_MCA_NO_KEYS, FAKE_MCA_DEFAULT_NO_KEY,
-FAKE_MCA_NO_SANDBOX and FAKE_MCA_INFO_FAIL. Each run appends its argv, cwd, stdin and selected
+FAKE_MCA_NO_SANDBOX and FAKE_MCA_INFO_FAIL; its config_path is --config, else FAKE_MCA_CONFIG_PATH.
+`run` refuses a --title or --tag that mca would. Each run appends its argv, cwd, stdin and selected
 environment to the JSON-lines file named by FAKE_MCA_LOG.
 """
 
 import json
 import os
+import re
 import secrets
 import signal
 import string
@@ -26,7 +28,7 @@ import time
 
 FEATURES = ["activity", "bare", "bash-allow", "bash-deny", "claude-compat", "compact-at", "fallback-model",
             "include-partial-messages", "include-patch", "json", "json-schema", "keep-incomplete",
-            "plan-bash", "recover-length", "sandbox", "scrub-env", "session-id", "stream-json", "title"]
+            "plan-bash", "recover-length", "sandbox", "scrub-env", "session-id", "stream-json", "tags", "title"]
 LOGGED_ENV = ("ANTIGRAVITY_CSRF_TOKEN", "ANTIGRAVITY_LS_ADDRESS", "CLAUDECODE", "CLAUDE_CODE_SESSION_ID",
               "CLAUDE_CODE_MESSAGING_TOKEN", "MCA_SESSION_ID", "MCA_SESSION_FILE", "MCA_CLAUDE_COMPAT",
               "MCA_NO_SESSION", "MCA_CREW_DEPTH", "MCA_DATA_DIR", "MCA_COMPACT_AT", "CODEX_THREAD_ID")
@@ -72,7 +74,7 @@ def default_provider():
     return os.environ.get("FAKE_MCA_DEFAULT_PROVIDER", "openrouter")
 
 
-def info():
+def info(argv):
     if os.environ.get("FAKE_MCA_INFO_FAIL"):
         print("unknown command info", file=sys.stderr)
         return 1
@@ -80,7 +82,9 @@ def info():
     providers = catalog()
     default = providers[default_provider()]
     print(json.dumps({
-        "schema": 1, "version": "0.1 fake", "config_path": "/etc/mca/config.json", "data_dir": "/tmp/mca-data",
+        "schema": 1, "version": "0.1 fake",
+        "config_path": flag(argv, "--config") or os.environ.get("FAKE_MCA_CONFIG_PATH", "/nonexistent/mca/config.json"),
+        "data_dir": "/tmp/mca-data",
         "default_provider": default["id"], "default_model": default["default_model"],
         "default_effort": default["default_effort"], "favorite_models": [],
         "headless": {"schema": 1, "features": features.split(",") if features is not None else FEATURES,
@@ -89,6 +93,21 @@ def info():
         "web": {"search_ready": True, "fetch_ready": True},
     }))
     return 0
+
+
+def check_labels(argv):
+    """mca's limits on --title and --tag."""
+    title, tags = flag(argv, "--title"), flags(argv, "--tag")
+    if title is not None and not 0 < len(title) <= 100:
+        sys.exit("--title can be at most 100 characters.")
+    for tag in tags:
+        key, sep, value = tag.partition("=")
+        if not sep or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,64}", key):
+            sys.exit(f"--tag key {key!r} is invalid.")
+        if len(value) > 256 or re.search(r"[\x00-\x1f\x7f]", value):
+            sys.exit(f"--tag {key} must be at most 256 printable characters.")
+    if len({tag.partition("=")[0] for tag in tags}) > 32:
+        sys.exit("--tag takes at most 32 labels.")
 
 
 def choose(provider, selection):
@@ -140,7 +159,7 @@ def main():
         print("mca 0.1 fake")
         return 0
     if argv[:2] == ["info", "--json"]:
-        return info()
+        return info(argv)
     if argv[:2] == ["sessions", "new-id"]:
         print(new_id())
         return 0
@@ -148,6 +167,7 @@ def main():
         print("unexpected command", argv, file=sys.stderr)
         return 1
 
+    check_labels(argv)
     scenario = os.environ.get("FAKE_MCA_SCENARIO", "success")
     stdin = sys.stdin.read()
     with open(os.environ["FAKE_MCA_LOG"], "a") as log:

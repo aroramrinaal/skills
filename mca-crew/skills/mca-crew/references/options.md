@@ -2,6 +2,15 @@
 
 Everything `relay.py run` takes beyond the basics in `SKILL.md`. `relay.py run --help` lists the same.
 
+## Caller and name
+
+Each new mca session is titled `mca-crew <host> · <mode> <name> · <last 4 characters of the run id>`, for example `mca-crew codex · implement opencode-go · 9c1c`. An unknown host or missing name is left out.
+
+- `--host ID`: the agent you are running in (`claude-code`, `codex`, …). The relay uses it when the environment shows no agent or several, as when one agent starts another. If exactly one agent is detected, that one is recorded and a note says `--host` was ignored. `MCA_CREW_HOST` overrides both. Details: [hosts.md](hosts.md#how-the-host-is-chosen).
+- `--name TEXT`: 2 to 4 words on the task. Past 48 characters it is shortened. Without it, an implement run takes its worktree's name (also with `--reuse-worktree`), a resume or fork keeps the earlier run's name, and other runs have none.
+- A plain `--resume` continues the same session, so its title and labels stay as they were; `--name` then changes only the run record.
+- **Labels.** If mca supports them (`tags` in `mca info`), a new session also gets `launcher=mca-crew`, `host`, `host_session` (your chat id), `role` (the mode), `run` (the run id) and `task` (the name). The user's own labels, from `MCA_TAGS` or else `headless.tags` in mca's config, are kept, except under those six keys or past mca's limit of 32.
+
 ## Model
 
 - `--model WORD`: an alias, `provider/alias`, the provider's own model id, or a loose name. A loose name is resolved in this order: a provider id (`deepseek`) means that provider's default model; otherwise the first alias containing the word (`glm`, `kimi`, `flash`), on the default provider first. The record's `notes` say what it resolved to. A name that matches nothing is passed through as a raw id (OpenRouter takes any id).
@@ -62,7 +71,7 @@ A session or worktree belongs to one active run at a time.
 
 ### Fresh session in an existing worktree
 
-`relay.py run --reuse-worktree RUN --model kimi --allow "npm test *" --max-cost 2 --wait SECONDS --brief -`
+`relay.py run --reuse-worktree RUN --host ID --name "polish retries" --model kimi --allow "npm test *" --max-cost 2 --wait SECONDS --brief -`
 
 - `RUN` is a finished implement run whose worktree still exists. Its uncommitted changes stay as they are, and the worker is told to start with `git status` and `git diff HEAD --stat`, then diff the files that matter one by one (mca cuts long command output), and to build on them.
 - The worktree's path, branch and base commit carry over. Nothing else does: no conversation, model, effort, limits, `--config`, `--allow`/`--deny`, `--add-dir`, `--sandbox` or `--web`. Pass what the new run needs and write a self-contained brief.
@@ -83,7 +92,7 @@ A session or worktree belongs to one active run at a time.
 - `run`, `status`, `verify` and `cancel` print the short view. `--full` (or `MCA_CREW_OUTPUT=full`) prints the whole record, which is also saved as `run.json` in the `record` folder.
 - `--background` returns at once. `--wait SECONDS` returns when the run finishes or the wait ends.
 - `status RUN… --wait SECONDS` waits for every run listed.
-- `list` shows recent runs, and `list --current` only this chat's.
+- `list` shows recent runs, and `list --current` only this chat's. Give it the same `--host` as `run`.
 - `cancel RUN` stops a run: mca gets SIGTERM first, so it saves its session.
-- The user can open any worker session with `mca -r <session_id>`. It is titled `mca-crew <mode> <run_id>`.
+- The user can open any worker session with `mca -r <session_id>`. Its title names the calling agent and the task ([Caller and name](#caller-and-name)).
 - `MCA_CREW_HOME` moves the state folder, `MCA_CREW_BIN` points at a specific mca, `MCA_CREW_CONFIG` names an mca deployment config, and `MCA_CREW_DATA_DIR` keeps worker sessions in their own folder.

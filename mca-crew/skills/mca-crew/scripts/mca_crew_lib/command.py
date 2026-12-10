@@ -13,6 +13,7 @@ from .policy import (
     IMPLEMENT_TOOLS, MCA_VARIABLES_DROPPED, NEVER_TOOLS, REVIEW_TOOLS, WEB_TOOLS,
 )
 from .discovery import config_args, has_feature
+from .labels import session_tags, session_title
 
 
 def auto_max_duration(timeout_s):
@@ -98,7 +99,10 @@ def mca_args(record, info, files):
             args += ["-r", resume["session_id"], "--fork"]
         else:
             args += ["--session-id", record["mca"]["session_id"]]
-        args += ["--title", f"mca-crew {mode} {record['run_id']}"]
+        args += ["--title", session_title(record)]
+        if has_feature(info, "tags"):
+            for tag in session_tags(record, info):
+                args += ["--tag", tag]
         if request["provider"]:
             args += ["--provider", request["provider"]]
         if request["model"]:

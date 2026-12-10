@@ -14,7 +14,8 @@ from .constants import READ_ONLY_MODES, RECORD_SCHEMA, RELAY_SCRIPT, SKILL_DIR
 from .errors import Fail
 from .util import depth_state, emit, now, runs_dir
 from .report import REPORT_SCHEMA
-from .hosts import detect_host
+from .hosts import detect_host, host_notes
+from .labels import run_name
 from .prompts import mode_rules, worker_rules
 from .discovery import mca_bin, new_session_id, require_info
 from .command import auto_max_duration
@@ -96,7 +97,8 @@ def cmd_run(args):
         raise Fail(f"{target['provider']}/{target['alias']} doesn't take images; pick a model with vision "
                    "(see `relay.py models`)")
     session_id = None if args.resume and args.fork else (resume_from or {}).get("session_id") or new_session_id(binary)
-    host = detect_host()
+    host = detect_host(args.host)
+    notes += host_notes(host, args.host)
     # Also reserve review access against an active implementation in that checkout.
     # Independent new worktrees do not conflict with work in the source checkout.
     with state_lock():
@@ -109,9 +111,6 @@ def cmd_run(args):
         if (worktree or {}).get("reused_from"):
             notes.append(f"This session started on top of run {worktree['reused_from']}'s worktree: the observed "
                          "changed_files, commits and diff include earlier work, not only this worker's.")
-        if host.get("also_detected"):
-            notes.append(f"Variables from several agents are set ({', '.join([host['agent'], *host['also_detected']])}); "
-                         f"recorded the host as {host['agent']}. Set MCA_CREW_HOST to name the calling agent.")
         if request["max_duration_s"] is None and auto_max_duration(request["timeout_s"]) is None:
             notes.append("--timeout is under 120 s, so no --max-duration was set: a timeout ends the run "
                          "without a final report.")
@@ -123,6 +122,7 @@ def cmd_run(args):
         (run_dir / "worker-prompt.md").write_text(f"{worker_rules(host)}\n\n{mode_rules(mode, worktree)}\n")
         record = {
             "schema": RECORD_SCHEMA, "run_id": run_id, "status": "queued",
+            "name": run_name(args.name, previous, worktree),
             "mode": mode, "cwd": str(cwd), "workspace": str(git_root(cwd) or cwd), "worktree": worktree,
             "created_at": now(), "started_at": None, "finished_at": None,
             "host": host, "request": request, "attach": attach, "images": images,

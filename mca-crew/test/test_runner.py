@@ -20,15 +20,15 @@ FAKE_MCA = ROOT / "test" / "fixtures" / "fake_mca.py"
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
+from mca_crew_lib.hosts import CURSOR_HINT, HOSTS  # noqa: E402
+
 # Variables that change host detection or what the relay passes on; tests often run inside an agent.
-AMBIENT = (
+AMBIENT = {
+    CURSOR_HINT, *(name for _, _, id_vars, presence_vars in HOSTS for name in id_vars + presence_vars),
     "MCA_CREW_HOST", "MCA_CREW_HOST_SESSION", "MCA_CREW_DEPTH", "MCA_CREW_MAX_DEPTH", "MCA_CREW_CONFIG",
-    "MCA_CREW_DATA_DIR", "CODEX_THREAD_ID", "CODEX_SESSION_ID", "ANTIGRAVITY_CONVERSATION_ID",
-    "ANTIGRAVITY_PROJECT_ID", "MCA_SESSION_ID", "MCA_SESSION_FILE", "OPENCODE_SESSION_ID", "OPENCODE",
-    "PI_SESSION_ID", "PI_SESSION_FILE", "CURSOR_SESSION_ID", "CURSOR_TRACE_ID", "CLAUDE_CODE_SESSION_ID",
-    "CLAUDECODE", "ANTIGRAVITY_CSRF_TOKEN", "ANTIGRAVITY_LS_ADDRESS", "MCA_CLAUDE_COMPAT", "MCA_NO_SESSION",
-    "MCA_COMPACT_AT",
-)
+    "MCA_CREW_DATA_DIR", "ANTIGRAVITY_CSRF_TOKEN", "ANTIGRAVITY_LS_ADDRESS", "MCA_CLAUDE_COMPAT", "MCA_NO_SESSION",
+    "MCA_COMPACT_AT", "MCA_TAGS",
+}
 
 
 class RelayHarness(unittest.TestCase):
@@ -143,7 +143,7 @@ class RelayTests(RelayHarness):
         self.assertIn("git log *", self.flags(argv, "--bash-allow"))
         self.assertIn("git commit *", self.flags(argv, "--bash-deny"))
         self.assertEqual(record["mca"]["session_id"], self.flag(argv, "--session-id"))
-        self.assertEqual(self.flag(argv, "--title"), f"mca-crew review {record['run_id']}")
+        self.assertEqual(self.flag(argv, "--title"), f"mca-crew · review · {record['run_id'][-4:]}")
         schema = Path(self.flag(argv, "--json-schema").lstrip("@"))
         self.assertEqual(json.loads(schema.read_text())["required"][0], "status")
         self.assertIn("through mca-crew", Path(self.flag(argv, "--append-system-prompt-file")).read_text())

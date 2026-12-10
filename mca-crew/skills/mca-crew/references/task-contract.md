@@ -65,8 +65,9 @@ The relay passes a JSON schema with `--json-schema`, so mca's final answer is a 
 
 | Field | Meaning |
 |---|---|
+| `name` | The task's short name, from `--name`, the resumed run or the worktree; null if none. Older records don't have it |
 | `run_id`, `mode`, `cwd` | The run, its mode (`scout`, `review` or `implement`) and the folder mca worked in |
-| `host` | The calling agent: `agent`, `name`, `session_id` (its chat id) and `detection`. `also_detected` lists other agents whose variables were set |
+| `host` | The calling agent: `agent`, `name`, `session_id` (its chat id) and `detection` (`env:<variable>` or `flag:--host`). `also_detected` lists other agents whose variables were set |
 | `status` | `completed` requires a normal end and a valid report. Terminal failures: `error`, `timed_out`, `interrupted`, `mca_unavailable`. Active/reserved: `queued`, `running`, `stopping`, `orphaned` (stop unconfirmed) |
 | `worktree` | Implement runs: `repo`, `path`, `branch` and the `base` commit. `reused_from` is the run whose worktree this session took over with `--reuse-worktree`; it stays when that session is resumed |
 | `request` | Effective provider, model, effort, limits, `allow`/`deny` patterns, `sandbox`, `scrub_env`, `web`, `add_dirs`, `resume_from`, `fork`, and explicit `overrides`. Omitted options inherit on resume, not with `--reuse-worktree`. `resume_from` is only for a continued or forked session. `compact_at` is the limit passed to mca, and `compact_at_auto` is true when the relay chose it |

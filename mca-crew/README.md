@@ -87,6 +87,8 @@ When mca has an activity ledger (`mca info` lists `activity`), every run passes 
 
 mca keeps a session's provider, model and effort on resume. The relay enforces that up front. To hand work to a different model, `--reuse-worktree RUN` starts a fresh session in an earlier run's worktree, on top of its uncommitted changes and without the old conversation. `--fork` copies the conversation too, which the new model has to read uncached, so the relay refuses to fork a large one onto another model unless you add `--allow-large-fork`.
 
+So you can tell sessions apart in mca's `/sessions`, each one's title names the agent that started it (`--host`, or detected from its environment) and the task (`--name`, or the worktree's name). If mca supports labels (`mca info` lists `tags`), the same details are saved as labels next to your own from `MCA_TAGS` or `headless.tags`.
+
 Cancellation sends SIGTERM first, so mca saves and unlocks the session, then stops the whole process group. `status` reconciles crashed workers; if a stop can't be confirmed, the run stays `orphaned` and keeps its reservation.
 
 ### Where things are kept
@@ -95,7 +97,7 @@ Cancellation sends SIGTERM first, so mca saves and unlocks the session, then sto
 |---|---|
 | `~/.mca-crew/runs/<run_id>/` | The brief, the worker's instructions, the report schema, the exact `mca run` argv, mca's raw output, `mca.patch`, and `run.json`: the request, mca's claim, what git showed, cost, and the calling agent's verdict |
 | `~/.mca-crew/worktrees/` | Implementation worktrees |
-| mca's data folder | The worker sessions themselves, titled `mca-crew <mode> <run_id>`; open one with `mca -r <session_id>`. `MCA_CREW_DATA_DIR` keeps them in a separate folder |
+| mca's data folder | The worker sessions themselves, titled with the calling agent and the task, such as `mca-crew codex · implement opencode-go · 9c1c`; open one with `mca -r <session_id>`. `MCA_CREW_DATA_DIR` keeps them in a separate folder |
 
 `MCA_CREW_HOME` moves the state folder, `MCA_CREW_BIN` points at a specific `mca`, and `MCA_CREW_CONFIG` names an mca deployment config for every run.
 
@@ -112,6 +114,7 @@ mca-crew/
 │   ├── test_followups.py             # Worktree reuse, the large-fork guard, effort-only forks, compaction limits
 │   ├── test_regressions.py           # Permissions, tripwire, process ownership, crash recovery
 │   ├── test_hosts.py                 # Host detection, environment hygiene, nesting limit
+│   ├── test_labels.py                # Session titles, run names, labels
 │   ├── test_cli_options.py           # Checks against mca info, flag translation
 │   ├── test_evidence.py              # Claimed checks and citations vs mca's activity ledger
 │   ├── test_fast_path.py             # Loose model names, scout default, run --wait, the short view
@@ -129,6 +132,8 @@ mca-crew/
         └── mca_crew_lib/             # One module per concern; see __init__.py for the map
             ├── policy.py             # The permission boundary (tools, allow/deny, env)
             ├── command.py            # Run record -> `mca run` argv
+            ├── labels.py             # The run's name, session title and labels
+            ├── hosts.py              # Which agent is calling
             ├── discovery.py          # `mca info --json`
             ├── followup.py           # Worktree reuse, a fork's model, the large-fork guard
             ├── request.py            # Inheritance and validation
