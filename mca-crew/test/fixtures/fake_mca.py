@@ -33,11 +33,11 @@ import time
 
 FEATURES = ["activity", "bare", "bash-allow", "bash-deny", "claude-compat", "compact-at", "fallback-model",
             "include-partial-messages", "include-patch", "json", "json-schema", "keep-incomplete",
-            "plan-bash", "recover-length", "sandbox", "scrub-env", "session-id", "session-messages", "stream-json", "tags",
-            "title"]
+            "deny-read", "no-web", "plan-bash", "recover-length", "sandbox", "scrub-env", "session-id", "session-messages", "stream-json", "tags",
+            "title", "trace-context", "write-scope"]
 LOGGED_ENV = ("ANTIGRAVITY_CSRF_TOKEN", "ANTIGRAVITY_LS_ADDRESS", "CLAUDECODE", "CLAUDE_CODE_SESSION_ID",
               "CLAUDE_CODE_MESSAGING_TOKEN", "MCA_SESSION_ID", "MCA_SESSION_FILE", "MCA_CLAUDE_COMPAT",
-              "MCA_NO_SESSION", "MCA_CREW_DEPTH", "MCA_DATA_DIR", "MCA_COMPACT_AT", "CODEX_THREAD_ID")
+              "MCA_NO_SESSION", "MCA_CREW_DEPTH", "MCA_DATA_DIR", "MCA_COMPACT_AT", "MCA_PARENT_SESSION_ID", "CODEX_THREAD_ID")
 
 
 def flag(argv, name):

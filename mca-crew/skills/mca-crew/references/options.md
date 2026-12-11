@@ -15,6 +15,7 @@ Each new mca session is titled `mca-crew <host> · <mode> <name> · <last 4 char
 
 - `--model WORD`: an alias, `provider/alias`, the provider's own model id, or a loose name. A loose name is resolved in this order: a provider id (`deepseek`) means that provider's default model; otherwise the first alias containing the word (`glm`, `kimi`, `flash`), on the default provider first. The record's `notes` say what it resolved to. A name that matches nothing is passed through as a raw id (OpenRouter takes any id).
 - `--provider ID`: restricts `--model` to that provider.
+- `relay.py models` prints each provider's key status, currency, default model and every alias with its effort levels; `--ready-only` keeps providers with a key, `--provider ID` one provider, and `--full` one row per model with ids, vision and context window.
 - `--effort LEVEL`: only a level listed for that model in `relay.py models`. Otherwise the run is refused before it starts. If the user asked for a level the model lacks, take the nearest lower one (`medium` becomes `low` when the levels are `low`, `high`, `max`) and tell them.
 - `--fallback-model MODEL`: switch once if the provider has an outage.
 - `--openrouter-provider HOSTS`: pin OpenRouter's upstream hosts.
@@ -30,7 +31,10 @@ Each new mca session is titled `mca-crew <host> · <mode> <name> · <last 4 char
 - Always denied, whatever you allow: state-changing git commands (`commit`, `push`, `reset`, `checkout`, `-C`, …) and GitHub writes. `--deny PATTERN` adds more.
 - `--sandbox` runs mca's bash in the OS sandbox (Seatbelt on macOS, bubblewrap on Linux): no network, writes only in the working folder and `--add-dir` folders, and credential folders under `$HOME` can't be read. Use it whenever the checks don't need the network. The run is refused if no sandbox is available.
 - `--no-scrub-env`: by default, bash runs without API keys, tokens or passwords in its environment. Use this only when a check needs one, and say why in your report.
-- `--web` offers web search and fetch.
+- `--web` offers web search and fetch. Without it, an mca that supports `--no-web` gets it, so web tools are never built whatever the user's `/web` setting or config says.
+- `--deny-read PATH` (repeatable) hides a file or folder from the worker: `read`, `grep`, `write` and `edit` refuse it and searches leave it out. Use it to keep a verifier's tests or another worker's files out of view. Git history is not hidden, so keep hidden material uncommitted.
+- `--write-scope PATH` (repeatable) gives the only paths `write` and `edit` may change, so workers sharing one tree stay apart. A refused write tells the worker to say in its report what else needs changing.
+- Both need `--sandbox`, since only the OS sandbox holds bash to them; without it the run is refused. Give workspace-relative paths: mca resolves them in the folder it runs in (an implement run's worktree). Both are inherited on resume and fork, and new paths add to the inherited ones.
 - `--add-dir DIR` gives mca another folder.
 - `--attach PATH` (a file, folder, glob, or `path#10-40`) adds files to the brief.
 - `--image PATH` adds a screenshot, for models with vision.
@@ -95,7 +99,8 @@ A session or worktree belongs to one active run at a time.
 - `messages RUN_OR_SESSION [WHICH]` prints any message of a worker's chat by number ([below](#messages-read-a-workers-chat)).
 - `list` shows recent runs, and `list --current` only this chat's. Give it the same `--host` as `run`.
 - `cancel RUN` stops a run: mca gets SIGTERM first, so it saves its session.
-- The user can open any worker session with `mca -r <session_id>`. Its title names the calling agent and the task ([Caller and name](#caller-and-name)).
+- The user can watch any worker session live with `mca -r <session_id>`, or in mca's `/sessions` under **Agent workers**. It opens read-only and never takes the worker's lock, so the run, `--resume` and `messages` work as before while it is watched. Its title names the calling agent and the task ([Caller and name](#caller-and-name)).
+- When the relay runs inside an mca session (`MCA_SESSION_ID` is set), the worker gets that session as `MCA_PARENT_SESSION_ID`, so mca's saved sessions show which session started which worker. `TRACEPARENT` and `TRACESTATE`, if set, pass through to mca unchanged.
 - `MCA_CREW_HOME` moves the state folder, `MCA_CREW_BIN` points at a specific mca, `MCA_CREW_CONFIG` names an mca deployment config, and `MCA_CREW_DATA_DIR` keeps worker sessions in their own folder.
 
 ### `messages`: read a worker's chat

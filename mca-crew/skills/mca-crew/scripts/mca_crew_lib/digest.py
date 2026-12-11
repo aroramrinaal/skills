@@ -89,7 +89,9 @@ def flags(record):
                        f"ledger says {check['verdict']} ({check.get('observed')})")
     for cite in evidence.get("citations") or []:
         if cite.get("seen") in ("line_not_read", "file_not_read"):
-            out.append(f"evidence: {cite.get('file')}:{cite.get('line')} cited but {cite['seen']}")
+            what = "a line it never read" if cite["seen"] == "line_not_read" else "a file it never read"
+            out.append(f"unread: {cite.get('file')}:{cite.get('line')} cites {what} (maybe from a grep preview); "
+                       "open it before relying on it")
     for note in record.get("notes") or []:
         # The evidence notes are already spelled out above, one line per check or citation.
         if not note.startswith("mca's activity ledger disagrees") and "never read with its read tool" not in note:

@@ -116,6 +116,21 @@ def cmd_models(args):
                 "default": alias == provider.get("default_model"),
                 "routes_raw_ids": bool(provider.get("upstream_routing")),
             })
-    return emit({"default": {"provider": info.get("default_provider"), "model": info.get("default_model"),
-                             "effort": info.get("default_effort")},
-                 "models": rows})
+    default = {"provider": info.get("default_provider"), "model": info.get("default_model"),
+               "effort": info.get("default_effort")}
+    if args.full:
+        return emit({"default": default, "models": rows})
+    return emit({"default": f"{default['provider']}/{default['model']}", "providers": compact_providers(table, rows)})
+
+
+def compact_providers(table, rows):
+    """One entry per provider: key, currency, default alias, and each alias with its effort levels.
+
+    The short form callers read to pick --model and --effort; `models --full` keeps one row per model."""
+    out = {}
+    for row in rows:
+        pid = row["provider"]
+        entry = out.setdefault(pid, {"key": row["has_key"], "currency": row["currency"],
+                                     "default": table[pid].get("default_model"), "models": {}})
+        entry["models"][row["alias"]] = " ".join(row["efforts"])
+    return out

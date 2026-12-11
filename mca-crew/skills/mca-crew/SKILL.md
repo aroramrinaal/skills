@@ -14,7 +14,7 @@ license: MIT
 compatibility: For Claude Code, Codex, Antigravity, Gemini CLI, OpenCode, Cursor, Pi, mca, or any Agent Skills host with a shell tool, on macOS or Linux. Requires mca with headless schema 1 (mca info --json), a provider API key in the environment, Python 3.10+, git and ps. Relay commands need network and access to mca's config and sessions, which sandboxed hosts must grant.
 metadata:
   author: aroramrinaal
-  version: "0.5.0"
+  version: "0.6.0"
 ---
 
 # MCA Crew
@@ -23,11 +23,28 @@ The point is to spend fewer of your own tokens. mca, a cheaper worker model, doe
 
 `<skill-dir>` is this file's directory; use its absolute path. Every mca call goes through `<skill-dir>/scripts/relay.py`. Don't build `mca run` commands yourself. If you are mca, use this skill only when the user explicitly asks you to delegate.
 
+## Providers and models
+
+mca's built-in catalog. Pass `--model` straight from it; don't run `relay.py models` first. A bare alias runs on the default provider (OpenRouter) when it lists it, else on the first provider that does; write `provider/alias` to pick the provider (`fireworks/kimi-k3.1-pro`). A provider id alone (`--model deepseek`) means its default model, in **bold**. Each model's effort levels: [references/models.md](references/models.md).
+
+| Provider id | Key | Models |
+|---|---|---|
+| `openrouter` (default) | `OPENROUTER_API_KEY` | **glm-5.3-flash**, glm-5.4, deepseek-v4.1, kimi-k3.1-pro, minimax-m4, gemini-4-argon, gemini-4-hydrogen, gpt-5.6-sol, gpt-6-sol, inkling-2-small, mimo-v2.6-pro, hy4-flash, ergo-1.0, muse-ember-1.1 (free); also any OpenRouter model id |
+| `deepseek` | `DEEPSEEK_API_KEY` | **deepseek-flash**, deepseek-v4-pro |
+| `fireworks` | `FIREWORKS_API_KEY` | **deepseek-v4.1-flash**, glm-5.3, kimi-k3.1-pro, minimax-m3.1-flash |
+| `sarvam` (costs in INR) | `SARVAM_API_KEY` | **glm-5.3**, glm-5.3-flash, deepseek-v4.1-flash, deepseek-v4.1-flash-interactive, sarvam-105b |
+| `stepfun` | `STEPFUN_API_KEY` | **step-5**, step-3.5-flash, step-3.5-flash-2603 |
+| `minimax` | `MINIMAX_API_KEY` | **minimax-m4**, minimax-m3.1-flash, minimax-m3 |
+| `opencode` (Console credits) | `OPENCODE_API_KEY` | **glm-5.3-flash**, glm-5.3, deepseek-v4.1-flash, kimi-k3.1-pro, gemini-4-neon, gemini-4-carbon |
+| `opencode-go` (subscription) | `OPENCODE_API_KEY` | **glm-5.3-flash**, glm-5.4, deepseek-v4.1-flash, kimi-k3.1-pro, minimax-m4, step-5, mimo-v2.6-flash, mimo-v2.6-pro, hy4-flash, beam-contributor |
+
+The user's own mca config can change this list. Run `relay.py models --ready-only` (short, grouped by provider) only when the user names something not here, or a run fails over the model or a key. Never guess a model name that is in neither.
+
 ## 1. Read the user's prompt as the request
 
 The user writes in plain words, not flags. Translate:
 
-- **Model.** A model or provider word, right after the skill name or anywhere in the prompt ("deepseek", "on glm", "use kimi"), goes to `--model` as written. The relay resolves loose names and tells you what ran. With no name, leave `--model` out.
+- **Model.** A model or provider word, right after the skill name or anywhere in the prompt ("deepseek", "on glm", "use kimi"), goes to `--model`: the matching alias from the table above, or the user's word as written (the relay resolves loose names and tells you what ran). With no name, leave `--model` out.
 - **Effort and cost.** If the model lacks the effort the user asked for, use the nearest lower level it has, never a higher one, and say so. Set `--max-cost` on a pricier pay-as-you-go model.
 - **Delegated parts.** "Subagent", "worker", "scout", "have mca/the cheap model…" mark the parts to delegate. Do the rest yourself, using the worker's answer.
 - **Mode**, from the verb:
@@ -78,7 +95,7 @@ Commands print a short JSON view:
 - `status`: `completed` means the run ended with a report, not that the report is right.
 - `model` and `cost`.
 - `claimed`: mca's `summary`, `findings` (`file`, `line`, `detail`), `changed_files`, `checks`, `open_issues`.
-- `flags`: things you must not miss, such as denied commands, a limit that ended the run, `evidence:` lines where mca's own activity log contradicts its report, or a read-only violation.
+- `flags`: things you must not miss, such as denied commands, a limit that ended the run, `evidence:` lines where mca's own activity log contradicts its report, `unread:` citations of lines mca never opened, or a read-only violation.
 - `worktree` (implement runs).
 - `record`: the run folder.
 
@@ -91,7 +108,8 @@ Commands print a short JSON view:
 - **Scout:** open only the locations you'll act on next, at the cited lines. Don't repeat the search. Drop what doesn't hold up.
 - **Review:** open each cited line before passing a finding on.
 - **Implement:** read `git -C <worktree> diff <base>` and rerun the check yourself. Then record your verdict: `relay.py verify <run_id> --verdict confirmed|partial|rejected --check "passed=<cmd>"`.
-- An `evidence:` flag means a claim is false or unsupported. Say so.
+- An `evidence:` flag means a check claim is false or unsupported. Say so. An `unread:` flag is a citation mca likely took from a grep preview: open that line before you pass it on.
+- A scout that hit `max_turns` still answers. If `claimed.status` is `complete`, use it; if not, resume it once with what is missing, or rerun with a narrower brief or `--max-turns 60`.
 
 ## Follow-ups
 
@@ -100,7 +118,11 @@ Commands print a short JSON view:
 - **Different model, scout or review:** a new run with the same `--cwd`.
 - `--resume <run_id> --fork --model <word>` only when the new model really needs the old conversation: it rereads all of it at full price, and the relay refuses large ones.
 
-Every other flag (limits, `--sandbox`, `--deny`, `--add-dir`, `--attach`) is in [references/options.md](references/options.md). The brief template and every record field are in [references/task-contract.md](references/task-contract.md).
+## Swarms
+
+For several workers on one task, start each with `--background` and its own `--name`, one `implement` worktree per worker, then `relay.py status <id1> <id2> … --wait <secs>`. When workers must share a tree, give each its own `--write-scope <path>`; hide a verifier's tests from a worker with `--deny-read <path>`. Both take workspace-relative paths and need `--sandbox`. Judge the merged result yourself, or with a `review` run on another model family.
+
+Every other flag (limits, `--sandbox`, `--deny`, `--add-dir`, `--deny-read`, `--write-scope`, `--attach`) is in [references/options.md](references/options.md). The brief template and every record field are in [references/task-contract.md](references/task-contract.md).
 
 ## Report to the user
 

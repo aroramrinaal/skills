@@ -30,6 +30,7 @@ def build_parser():
     models.add_argument("--provider", help="only this provider")
     models.add_argument("--ready-only", action="store_true", help="only providers whose API key is set")
     models.add_argument("--config", help="mca deployment config")
+    models.add_argument("--full", action="store_true", help="one row per model with ids, vision and context window")
 
     run = sub.add_parser("run", help="start a review or implement run")
     run.add_argument("--mode", choices=MODES,
@@ -63,6 +64,12 @@ def build_parser():
     run.add_argument("--add-dir", action="append", default=None, metavar="DIR",
                      help="another folder mca may read and write (repeatable; inherited on resume)")
     run.add_argument("--clear-add-dir", action="store_true", help="discard inherited --add-dir folders")
+    run.add_argument("--deny-read", action="append", default=None, metavar="PATH",
+                     help="hide a workspace path from the worker, e.g. a verifier's tests (repeatable; needs --sandbox; "
+                          "inherited on resume)")
+    run.add_argument("--write-scope", action="append", default=None, metavar="PATH",
+                     help="the only workspace paths the worker may change (repeatable; needs --sandbox; "
+                          "inherited on resume)")
     run.add_argument("--attach", action="append", default=None, metavar="PATH",
                      help="attach a file, folder or glob to this invocation's brief (path#10-40 for lines)")
     run.add_argument("--image", action="append", default=None, metavar="PATH", help="attach an image to this invocation")

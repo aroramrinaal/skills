@@ -70,6 +70,8 @@ def mca_args(record, info, files):
         args.append("--scrub-env")
     if request["sandbox"]:
         args.append("--sandbox")
+    if not request["web"] and has_feature(info, "no-web"):
+        args.append("--no-web")  # web tools are never built, whatever the user's /web or config says
     if request["compact_at"] and request["compact_at"] != "off":
         args += ["--compact-at", request["compact_at"]]
     if request["max_cost"] is not None:
@@ -84,6 +86,10 @@ def mca_args(record, info, files):
     args += config_args(request["config"])
     for folder in request["add_dirs"]:
         args += ["--add-dir", folder]
+    for path in request.get("deny_read") or []:
+        args += ["--deny-read", path]
+    for path in request.get("write_scopes") or []:
+        args += ["--write-scope", path]
     for path in record.get("attach") or []:
         args += ["--attach", path]
     for path in record.get("images") or []:
@@ -119,6 +125,9 @@ def worker_environment(environ, request):
             env.pop(name, None)
     if request.get("compact_at") == "off":
         env["MCA_COMPACT_AT"] = "off"  # also overrides a worker default from the environment or config
+    if environ.get("MCA_SESSION_ID") and not environ.get("MCA_PARENT_SESSION_ID"):
+        # Dropped above so the worker is its own session, but kept as its parent: mca's session tree links them.
+        env["MCA_PARENT_SESSION_ID"] = environ["MCA_SESSION_ID"]
     env.update(data_dir_environment(environ))
     depth, _ = depth_state()
     env["MCA_CREW_DEPTH"] = str(depth + 1)

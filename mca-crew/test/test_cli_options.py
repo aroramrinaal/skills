@@ -3,6 +3,7 @@
 from test_runner import RelayHarness  # puts the skill's scripts folder on sys.path
 
 from mca_crew_lib.command import auto_max_duration  # noqa: E402
+from fixtures.fake_mca import FEATURES  # noqa: E402
 
 
 class CliOptionTests(RelayHarness):
@@ -44,6 +45,7 @@ class CliOptionTests(RelayHarness):
     def test_scrub_env_is_on_by_default(self):
         self.review()
         self.assertIn("--scrub-env", self.last_argv())
+        self.assertIn("--no-web", self.last_argv())  # no --web: mca never builds its web tools
         self.review("--no-scrub-env")
         self.assertNotIn("--scrub-env", self.last_argv())
 
@@ -59,6 +61,7 @@ class CliOptionTests(RelayHarness):
         self.assertEqual(self.flag(argv, "--attach"), "README.md#1-1")
         self.assertEqual(self.flag(argv, "--image"), str((self.repo / "shot.png").resolve()))
         self.assertEqual(self.flag(argv, "--tools"), "read,grep,git_status,bash,web_search,web_fetch")
+        self.assertNotIn("--no-web", argv)
         self.assertEqual(self.flag(argv, "--max-cost"), "0.25")
         self.assertEqual(self.flag(argv, "--bash-timeout"), "90")
         self.assertEqual(self.flag(argv, "--bash-timeout-max"), "600")
@@ -66,6 +69,19 @@ class CliOptionTests(RelayHarness):
         self.assertEqual(self.flag(argv, "--add-dir"), str(self.tmp))
         self.refused("--image", "missing.png")
         self.refused("--model", "sarvam/sarvam-m", "--image", "shot.png")  # no vision
+
+    def test_swarm_paths_need_the_sandbox_and_are_inherited(self):
+        self.assertIn("add --sandbox", self.refused("--deny-read", "tests/hidden")["error"])
+        self.assertIn("add --sandbox", self.refused("--write-scope", "src")["error"])
+        self.assertIn("deny-read", self.refused("--sandbox", "--deny-read", "x",
+                                                FAKE_MCA_FEATURES=",".join(f for f in FEATURES if f != "deny-read"))["error"])
+        first = self.review("--sandbox", "--deny-read", "tests/hidden", "--write-scope", "src", "--write-scope", "docs")
+        argv = self.last_argv()
+        self.assertEqual(self.flags(argv, "--deny-read"), ["tests/hidden"])
+        self.assertEqual(self.flags(argv, "--write-scope"), ["src", "docs"])
+        code, record = self.relay("run", "--resume", first["run_id"], "--brief", "-")
+        self.assertEqual(code, 0, record)
+        self.assertEqual(self.flags(self.last_argv(), "--write-scope"), ["src", "docs"])
 
     def test_compaction_and_duration_defaults(self):
         self.review()

@@ -46,7 +46,7 @@ DEFAULT_REQUEST = {
     "provider": None, "model": None, "effort": None, "fallback_model": None, "openrouter_provider": None,
     "config": None, "max_turns": 40, "max_tool_calls": 80, "max_cost": None, "max_duration_s": None,
     "timeout_s": 1800, "bash_timeout_s": 60, "bash_timeout_max_s": 300, "compact_at": None, "compact_at_auto": True,
-    "allow": [], "deny": [], "add_dirs": [], "sandbox": False, "scrub_env": True, "web": False,
+    "allow": [], "deny": [], "add_dirs": [], "deny_read": [], "write_scopes": [], "sandbox": False, "scrub_env": True, "web": False,
 }
 
 NAME_RE = re.compile(r"[a-z0-9][a-z0-9._-]{0,47}")

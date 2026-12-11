@@ -117,13 +117,18 @@ class RelayTests(RelayHarness):
     def test_models_lists_aliases_efforts_and_keys(self):
         code, listing = self.relay("models", "--ready-only", FAKE_MCA_DEFAULT_NO_KEY="1")
         self.assertEqual(code, 0, listing)
+        self.assertNotIn("openrouter", listing["providers"])
+        self.assertEqual(listing["providers"]["sarvam"]["models"]["sarvam-m"], "none low high")
+        self.assertEqual(listing["providers"]["sarvam"]["currency"], "INR")
+        code, listing = self.relay("models", "--ready-only", "--full", FAKE_MCA_DEFAULT_NO_KEY="1")
         self.assertNotIn("openrouter", {row["provider"] for row in listing["models"]})
         row = next(r for r in listing["models"] if r["alias"] == "sarvam-m")
         self.assertEqual(row["qualified"], "sarvam/sarvam-m")
         self.assertEqual(row["currency"], "INR")
         self.assertEqual(row["efforts"], ["none", "low", "high"])
         code, listing = self.relay("models", "--provider", "deepseek")
-        self.assertEqual([r["alias"] for r in listing["models"]], ["deepseek-chat"])
+        self.assertEqual(list(listing["providers"]), ["deepseek"])
+        self.assertEqual(list(listing["providers"]["deepseek"]["models"]), ["deepseek-chat"])
 
     def test_review_run_is_plan_mode_with_scoped_bash(self):
         record = self.review()

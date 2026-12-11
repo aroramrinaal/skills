@@ -113,7 +113,8 @@ class HostTests(RelayHarness):
                      "CLAUDE_CODE_MESSAGING_TOKEN", "MCA_SESSION_ID", "MCA_SESSION_FILE", "MCA_CLAUDE_COMPAT",
                      "MCA_NO_SESSION"):
             self.assertIsNone(env[name], name)
-        self.assertEqual(env["CODEX_THREAD_ID"], "thread-1")  # harmless ids pass; --scrub-env hides them from bash
+        self.assertEqual(env["CODEX_THREAD_ID"], "thread-1")
+        self.assertEqual(env["MCA_PARENT_SESSION_ID"], "ses_outer")  # the outer mca session stays the worker's parent  # harmless ids pass; --scrub-env hides them from bash
 
     def test_worker_sees_one_more_hop_and_nesting_stops_at_the_limit(self):
         self.review()

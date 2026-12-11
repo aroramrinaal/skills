@@ -110,6 +110,11 @@ def effective_request(args, previous):
     inherited["add_dirs"] = list(dict.fromkeys(dirs))
     if args.add_dir is not None or args.clear_add_dir:
         overrides["add_dirs"] = inherited["add_dirs"]
+    for field, argument in (("deny_read", "deny_read"), ("write_scopes", "write_scope")):
+        new = getattr(args, argument, None)
+        if new:
+            # Kept as given: mca resolves relative paths against the workspace it runs in (a worktree's own).
+            inherited[field] = overrides[field] = list(dict.fromkeys([*(inherited.get(field) or []), *new]))
     request = {key: inherited[key] for key in DEFAULT_REQUEST}
     if request["provider"] and not PROVIDER_RE.fullmatch(request["provider"]):
         raise Fail(f"--provider {request['provider']!r} doesn't look like a provider id")
@@ -205,6 +210,12 @@ def check_against_info(request, info, previous, fork, resume_from):
         if not (info.get("headless") or {}).get("sandbox_backend") or not has_feature(info, "sandbox"):
             raise Fail("--sandbox needs sandbox-exec (macOS) or bwrap (Linux), and this mca reports none",
                        1, "sandbox_unavailable")
+    for field, flag, feature in (("deny_read", "--deny-read", "deny-read"), ("write_scopes", "--write-scope", "write-scope")):
+        if request[field]:
+            if not has_feature(info, feature):
+                raise Fail(f"this mca lacks the {feature} feature; update mca", 1, "mca_incompatible")
+            if not request["sandbox"]:
+                raise Fail(f"{flag} holds bash to its paths only inside the OS sandbox; add --sandbox")
     for feature, wanted in (("compact-at", request["compact_at"] != "off"),
                             ("fallback-model", bool(request["fallback_model"]))):
         if wanted and not has_feature(info, feature):

@@ -32,7 +32,7 @@ Per-agent details are in [`references/hosts.md`](skills/mca-crew/references/host
 ## Requirements
 
 - `mca` with headless schema 1: `mca info --json` must list the `bare`, `bash-allow`, `bash-deny`, `include-patch`, `json`, `json-schema`, `keep-incomplete`, `plan-bash`, `scrub-env`, `session-id` and `title` features. `preflight` checks this and refuses older builds rather than running with weaker permissions.
-- At least one provider's API key in the calling agent's environment (`preflight` and `models` show which are set).
+- At least one provider's API key in the calling agent's environment (`preflight` and `models` show which are set). mca ships OpenRouter, DeepSeek, Fireworks, Sarvam, StepFun, MiniMax, OpenCode Console and OpenCode Go; SKILL.md lists their models so the calling agent picks one without a lookup.
 - Python 3.10+, `git` and `ps`, on macOS or Linux. `--sandbox` needs `sandbox-exec` (macOS) or `bwrap` (Linux).
 
 ## Install
@@ -84,7 +84,7 @@ Every run:
 - **Stops cleanly:** with `--keep-incomplete`, stopped work stays in the session. A `--max-duration` is derived from the timeout, so a slow run still ends with a report.
 - **`--sandbox`:** adds the OS sandbox for bash: no network, writes only in the workspace, credential folders hidden.
 
-When mca has an activity ledger (`mca info` lists `activity`), every run passes `--include-activity`. mca then reports the bash commands that ran, with exit codes, and the lines each file was read at. The relay checks the report against that in `evidence`: a check claimed as passed that failed or never ran, and a finding citing a line mca never read, are flagged in the record and its `notes`. For citations, what the worker read in earlier runs of the same chat counts too; a claimed check must have run in this one. The run's status and mca's claim stay as reported.
+When mca has an activity ledger (`mca info` lists `activity`), every run passes `--include-activity`. mca then reports the bash commands that ran, with exit codes, and the lines each file was read at. The relay checks the report against that in `evidence`: a check claimed as passed that failed or never ran, are flagged as `evidence:`, and a finding citing a line mca never read (often one it saw in a grep preview) as `unread:`, in the record and its `notes`. For citations, what the worker read in earlier runs of the same chat counts too; a claimed check must have run in this one. The run's status and mca's claim stay as reported.
 
 mca keeps a session's provider, model and effort on resume. The relay enforces that up front. To hand work to a different model, `--reuse-worktree RUN` starts a fresh session in an earlier run's worktree, on top of its uncommitted changes and without the old conversation. `--fork` copies the conversation too, which the new model has to read uncached, so the relay refuses to fork a large one onto another model unless you add `--allow-large-fork`.
 
@@ -98,7 +98,7 @@ Cancellation sends SIGTERM first, so mca saves and unlocks the session, then sto
 |---|---|
 | `~/.mca-crew/runs/<run_id>/` | The brief, the worker's instructions, the report schema, the exact `mca run` argv, mca's raw output, `mca.patch`, and `run.json`: the request, mca's claim, what git showed, cost, and the calling agent's verdict |
 | `~/.mca-crew/worktrees/` | Implementation worktrees |
-| mca's data folder | The worker sessions themselves, titled with the calling agent and the task, such as `mca-crew codex · implement opencode-go · 9c1c`; open one with `mca -r <session_id>`. `MCA_CREW_DATA_DIR` keeps them in a separate folder |
+| mca's data folder | The worker sessions themselves, titled with the calling agent and the task, such as `mca-crew codex · implement opencode-go · 9c1c`; watch one live, read-only, with `mca -r <session_id>`. `MCA_CREW_DATA_DIR` keeps them in a separate folder |
 
 `MCA_CREW_HOME` moves the state folder, `MCA_CREW_BIN` points at a specific `mca`, and `MCA_CREW_CONFIG` names an mca deployment config for every run.
 
@@ -129,6 +129,7 @@ mca-crew/
     ├── references/hosts.md           # Per-agent sandbox, time limit and install notes
     ├── references/task-contract.md   # Brief template, the report, the run record
     ├── references/options.md         # Every run option
+    ├── references/models.md          # mca's built-in models and their effort levels
     └── scripts/
         ├── relay.py                  # Entry point
         └── mca_crew_lib/             # One module per concern; see __init__.py for the map
